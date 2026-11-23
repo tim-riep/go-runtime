@@ -147,7 +147,7 @@ func (k *Kernel) maintain(ctx context.Context, tenant string, opts NumberRangeOp
 				return k.authorizeActor(ctx, opts.Actor, NumberRangeObject, activity, map[string]string{"NUMBER_RANGE_OBJECT": object}, "number ranges")
 			}}
 		if changes {
-			if err := k.repo.BumpNumberRangeGeneration(ctx, tx, k.now()); err != nil {
+			if err := k.repo.BumpNumberRangeGeneration(ctx, tx, k.timestamp()); err != nil {
 				return err
 			}
 		}
@@ -426,7 +426,7 @@ func (m *numberMaintenance) add(ctx context.Context, iv NumberInterval) error {
 		return err
 	}
 	r := repo.NumberInterval{UUID: repo.NewID(), Tenant: m.tenant, Object: n.Name, ID: iv.ID, Subobject: iv.Subobject, FiscalYear: iv.FiscalYear,
-		From: from, To: to, Current: current, External: iv.External, ChangedAt: m.k.now(), ChangedBy: m.by}
+		From: from, To: to, Current: current, External: iv.External, ChangedAt: m.k.timestamp(), ChangedBy: m.by}
 	r.Warned = warned(n, r)
 	if err := m.k.repo.InsertNumberInterval(ctx, m.q, r); err != nil {
 		return err
@@ -468,7 +468,7 @@ func (m *numberMaintenance) change(ctx context.Context, iv NumberInterval) error
 		return numberError(rterr.NumberRangeConfirmation, n.Name, "the change moves the current number of interval %s back, so numbers would be given again; confirm it", iv.ID)
 	}
 	r := old
-	r.From, r.To, r.Current, r.External, r.ChangedAt, r.ChangedBy = from, to, current, iv.External, m.k.now(), m.by
+	r.From, r.To, r.Current, r.External, r.ChangedAt, r.ChangedBy = from, to, current, iv.External, m.k.timestamp(), m.by
 	r.Warned = warned(n, r)
 	if err := m.k.repo.UpdateNumberInterval(ctx, m.q, r); err != nil {
 		return err
@@ -520,7 +520,7 @@ func (m *numberMaintenance) record(ctx context.Context, kind string, n *model.Nu
 		data, _ := json.Marshal(external(n, *r))
 		return model.Some(string(data))
 	}
-	return m.k.repo.InsertNumberRangeChange(ctx, m.q, repo.NumberRangeChange{ChangedAt: m.k.now(), ChangedBy: m.by, Kind: kind, Tenant: m.tenant,
+	return m.k.repo.InsertNumberRangeChange(ctx, m.q, repo.NumberRangeChange{ChangedAt: m.k.timestamp(), ChangedBy: m.by, Kind: kind, Tenant: m.tenant,
 		Object: n.Name, Interval: key.ID, Subobject: key.Subobject, FiscalYear: key.FiscalYear, OldState: state(old), NewState: state(new), Confirmed: confirmed})
 }
 

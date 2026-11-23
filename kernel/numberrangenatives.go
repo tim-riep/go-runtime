@@ -86,7 +86,7 @@ func (x *execution) numberMaintenance(c *native.Context, changes, confirm bool) 
 			return c.Authorize(NumberRangeObject, map[string]string{"NUMBER_RANGE_OBJECT": object, model.ActivityField: activity})
 		}}
 	if changes {
-		if err := x.k.repo.BumpNumberRangeGeneration(c, s.conn, x.k.now()); err != nil {
+		if err := x.k.repo.BumpNumberRangeGeneration(c, s.conn, x.k.timestamp()); err != nil {
 			return nil, nil, end(err)
 		}
 	}

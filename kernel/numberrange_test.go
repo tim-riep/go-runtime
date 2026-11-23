@@ -28,6 +28,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/tim-riep/go-runtime/internal/pkgload"
 	"github.com/tim-riep/go-runtime/internal/testutil"
@@ -107,6 +108,11 @@ func TestNumberRangeMaintenance(t *testing.T) {
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		numbersKernel(t, k)
+		// Clocks may run with nanoseconds; the changes are stored with microseconds.
+		var mu sync.Mutex
+		now := time.Now().UTC().Truncate(time.Microsecond).Add(789)
+		k.SetClock(func() time.Time { mu.Lock(); defer mu.Unlock(); now = now.Add(time.Microsecond + 1); return now })
+		defer k.SetClock(time.Now)
 		opts := kernel.NumberRangeOptions{By: "test"}
 		add := func(iv kernel.NumberInterval) error { return k.AddNumberInterval(ctx, "ACME", iv, opts) }
 
