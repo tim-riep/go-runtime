@@ -15,6 +15,7 @@
 package kernel_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -671,5 +672,43 @@ func TestLedgerPostingOData(t *testing.T) {
 		e.send("POST", entryPath("1000", 2026, "0000000001")+"/TRFIN.REVERSE", "anna", `{"POSTING_DATE":"2026-03-04"}`, 200, `"STATUS":"REVERSED"`, `"REVERSAL_NO":"0000000002"`)
 		e.send("GET", finEntries+"JournalEntries?$filter=KIND%20eq%20'REVERSAL'", "anna", "", 200, `"REVERSED_NO":"0000000001"`, `"POSTING_DATE":"2026-03-04"`)
 		e.consistent()
+	})
+}
+
+// The value list of a foreign key with several fields is on its last field;
+// the other fields restrict the values.
+func TestLedgerValueLists(t *testing.T) {
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		e := postingKernel(t, k)
+		a := e.send("GET", finEntries+"$metadata?$format=json", "anna", "", 200)
+		var doc map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(a.body), &doc); err != nil {
+			t.Fatal(err)
+		}
+		annotations := map[string]map[string]json.RawMessage{}
+		for _, raw := range doc {
+			var schema struct {
+				Annotations map[string]map[string]json.RawMessage `json:"$Annotations"`
+			}
+			if json.Unmarshal(raw, &schema) == nil {
+				for target, as := range schema.Annotations {
+					annotations[target[strings.LastIndex(target, ".")+1:]] = as
+				}
+			}
+		}
+		for target, want := range map[string]string{
+			"TRFIN_JOURNAL_ENTRY_ITEMS/ACCOUNT": `{"EntitySet":"CompanyAccounts","Parameters":[{"LocalProperty":{"$PropertyPath":"COMPANY"},"ValueListProperty":"COMPANY"},{"LocalProperty":{"$PropertyPath":"ACCOUNT"},"ValueListProperty":"ACCOUNT"}]}`,
+			"TRFIN_JOURNAL_ENTRY_ITEMS/PARTNER": `{"EntitySet":"Partners","Parameters":[{"LocalProperty":{"$PropertyPath":"PARTNER"},"ValueListProperty":"PARTNER"}]}`,
+			"TRFIN_JOURNAL_ENTRIES/COMPANY":     `{"EntitySet":"Companies","Parameters":[{"LocalProperty":{"$PropertyPath":"COMPANY"},"ValueListProperty":"COMPANY"}]}`,
+			"TRFIN_JOURNAL_ENTRY_ITEMS/COMPANY": ``,
+		} {
+			var got bytes.Buffer
+			if raw := annotations[target]["@RT.ValueList"]; raw != nil {
+				_ = json.Compact(&got, raw)
+			}
+			if got.String() != want {
+				t.Errorf("value list of %s: %s, want %s", target, got.String(), want)
+			}
+		}
 	})
 }

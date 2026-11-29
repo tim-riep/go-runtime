@@ -382,8 +382,11 @@ func (b *metaBuilder) property(target string, p *Property, t *EntityType) {
 		}
 		b.add(target, "Validation.AllowedValues", Collection(items...))
 	}
+	// The value list of a foreign key is on its last field, e.g. ACCOUNT of
+	// (COMPANY, ACCOUNT); the other fields restrict the values. A field has one
+	// value list at most.
 	for _, n := range t.Navigations {
-		if n.Contained || n.Collection || len(n.Constraints) == 0 || n.Constraints[0].Field != p.Field.Name || n.Target == nil {
+		if n.Contained || n.Collection || len(n.Constraints) == 0 || n.Constraints[len(n.Constraints)-1].Field != p.Field.Name || n.Target == nil {
 			continue
 		}
 		var params []Value
@@ -396,6 +399,8 @@ func (b *metaBuilder) property(target string, p *Property, t *EntityType) {
 		}
 		b.add(target, FieldsAlias+".ValueList", Record(Member{Name: "EntitySet", Value: String(n.Target.Name)},
 			Member{Name: "Parameters", Value: Collection(params...)}))
+
+		break
 	}
 }
 

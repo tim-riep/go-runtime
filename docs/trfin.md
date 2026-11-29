@@ -257,7 +257,9 @@ the texts. `/TRFIN/MASTER_DATA_SERVICE` offers `Accounts`, `AccountTexts`,
 `CompanyAccounts`, the partners read only as `Partners`, and their company data as
 `Customers` and `Suppliers`. `/TRFIN/JOURNAL_ENTRY_SERVICE` offers `JournalEntries` (deep
 insert with `JournalEntryItems`, changes of the texts), `JournalEntryItems`, and read only
-`LedgerEntries` and `ClearedItems`, with the actions `POST`, `CHECK`, `CLEAR` and `RECONCILE` at the
+`LedgerEntries` and `ClearedItems` and, for the value helps of the entries and items,
+`Companies`, `DocumentTypes`, `Ledgers`, `LedgerGroups`, `Currencies`, `CompanyAccounts`,
+`Partners`, `Customers` and `Suppliers`, with the actions `POST`, `CHECK`, `CLEAR` and `RECONCILE` at the
 root of the service and `REVERSE` and `RESET_CLEARING` bound to `JournalEntries`. `POST`
 and `CLEAR` answer with the final key of the new entry. Activate them with `rt service activate`.
 

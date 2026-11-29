@@ -508,7 +508,8 @@ func (b *builder) navigations(t *EntityType, set *Set) {
 	for i := range t.Table.ForeignKeys {
 		fk := &t.Table.ForeignKeys[i]
 		target := b.bySource[fk.Target]
-		if fk.Name == parentFK || target == nil || t.FieldProperty(fk.Columns[0].Field) == nil {
+		constraints := withoutTenant(fk.Columns)
+		if fk.Name == parentFK || target == nil || len(constraints) == 0 || t.FieldProperty(constraints[0].Field) == nil {
 			if def != nil && named[fk.Name] != "" && target == nil {
 				b.fail(def.Src.At("/navigations/"+fk.Name), "%s leads to %s, which the service does not offer", fk.Name, fk.Target)
 			}
@@ -525,7 +526,7 @@ func (b *builder) navigations(t *EntityType, set *Set) {
 			}
 		}
 		t.Navigations = append(t.Navigations, &Navigation{Name: name, Target: target, Type: target.Type, Nullable: nullable,
-			Constraints: withoutTenant(fk.Columns), ForeignKey: fk.Name})
+			Constraints: constraints, ForeignKey: fk.Name})
 	}
 }
 

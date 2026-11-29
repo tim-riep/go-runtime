@@ -40,7 +40,7 @@
       "$Kind": "Term",
       "$Type": "RT.Fields.ValueListType",
       "$AppliesTo": ["Property"],
-      "@Core.Description": "An entity set of the service whose entities give the values of the field, along a foreign key"
+      "@Core.Description": "An entity set of the service whose entities give the values of the field, along a foreign key; on its last field, the other fields of the key restrict the values"
     },
     "ValueListType": {
       "$Kind": "ComplexType",

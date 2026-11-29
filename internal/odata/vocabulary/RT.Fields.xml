@@ -23,7 +23,7 @@
         <Annotation Term="Core.Description" String="The field needs a value when the instance is saved: not null, and for text not the empty string"/>
       </Term>
       <Term Name="ValueList" Type="RT.Fields.ValueListType" AppliesTo="Property">
-        <Annotation Term="Core.Description" String="An entity set of the service whose entities give the values of the field, along a foreign key"/>
+        <Annotation Term="Core.Description" String="An entity set of the service whose entities give the values of the field, along a foreign key; on its last field, the other fields of the key restrict the values"/>
       </Term>
       <ComplexType Name="ValueListType">
         <Property Name="EntitySet" Type="Edm.String" Nullable="false">

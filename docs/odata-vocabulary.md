@@ -19,7 +19,11 @@ relative URI `../../$vocabularies/RT.Fields.xml`.
 
 `ValueListType` has `EntitySet`, the public name of the entity set, and `Parameters`, a
 collection of `ValueListParameter` with `LocalProperty`, the path of the property of the
-annotated entity, and `ValueListProperty`, the name of the property of the entity set:
+annotated entity, and `ValueListProperty`, the name of the property of the entity set.
+The value list of a foreign key with several fields is on its last field, e.g. `ACCOUNT` of
+(`COMPANY`, `ACCOUNT`); the parameters of the other fields restrict the values to those
+with the same value, e.g. the accounts of the company of the entity. A property has one
+value list at most:
 
 ```json
 "TRDEMOFIN.TRDEMOFIN_COMPANIES/COUNTRY": {

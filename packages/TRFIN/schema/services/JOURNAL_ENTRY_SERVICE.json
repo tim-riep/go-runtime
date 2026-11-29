@@ -30,6 +30,59 @@
       "businessObject": "/TRFIN/JOURNAL_ENTRY",
       "entity": "/TRFIN/LEDGER_ENTRIES",
       "readOnly": true
+    },
+    "Companies": {
+      "businessObject": "/TRFIN/COMPANY",
+      "entity": "/TRFIN/COMPANIES",
+      "readOnly": true
+    },
+    "DocumentTypes": {
+      "businessObject": "/TRFIN/DOCUMENT_TYPE",
+      "entity": "/TRFIN/DOCUMENT_TYPES",
+      "readOnly": true
+    },
+    "Ledgers": {
+      "businessObject": "/TRFIN/LEDGER",
+      "entity": "/TRFIN/LEDGERS",
+      "readOnly": true
+    },
+    "LedgerGroups": {
+      "businessObject": "/TRFIN/LEDGER_GROUP",
+      "entity": "/TRFIN/LEDGER_GROUPS",
+      "readOnly": true
+    },
+    "Currencies": {
+      "businessObject": "/TRFIN/CURRENCY",
+      "entity": "/TRFIN/CURRENCIES",
+      "readOnly": true
+    },
+    "CompanyAccounts": {
+      "businessObject": "/TRFIN/COMPANY_ACCOUNT",
+      "entity": "/TRFIN/COMPANY_ACCOUNTS",
+      "readOnly": true
+    },
+    "Partners": {
+      "businessObject": "/TRBP/PARTNER",
+      "entity": "/TRBP/PARTNERS",
+      "readOnly": true
+    },
+    "Customers": {
+      "businessObject": "/TRBP/PARTNER",
+      "entity": "/TRFIN/CUSTOMER_COMPANIES",
+      "readOnly": true,
+      "navigations": {
+        "RECONCILIATION_ACCOUNT": "ReconciliationAccount",
+        "ALTERNATIVE_ACCOUNT": "AlternativeAccount"
+      }
+    },
+    "Suppliers": {
+      "businessObject": "/TRBP/PARTNER",
+      "entity": "/TRFIN/SUPPLIER_COMPANIES",
+      "readOnly": true,
+      "navigations": {
+        "RECONCILIATION_ACCOUNT": "ReconciliationAccount",
+        "ALTERNATIVE_ACCOUNT": "AlternativeAccount"
+      }
     }
   }
 }
