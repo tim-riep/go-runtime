@@ -46,6 +46,10 @@ A package that requires `TRFRONTEND` and the package of the business object ship
 - `LIST`: columns with optional width in rem and importance (`HIGH`, `MEDIUM`, `LOW`),
   filter fields, the default order and actions in the toolbar. `MERGE_SET` names an entity
   set of the service with the same properties whose entities the list shows as well.
+  `CREATE` says how the list and the tables of the entity on detail pages create entities:
+  `FORM`, the generic form (also without `CREATE`), `APP`, the app `CREATE_APP`, e.g. a page
+  of its own for entries with items, or `NONE`, not at all, e.g. for items that only come
+  with their entry. The service may still allow creating them.
 - `DETAIL`: sections with groups of fields, or with `TABLE` the dependent entities of an
   entity as table along the navigation of the service; actions of the page. Dependent
   entities of an extension without an entity set of their own in the service come through
@@ -61,7 +65,8 @@ packages; the first is the base. A later package adds:
   `"BEFORE"`, or at the end without position;
 - sections with a `POSITION` relative to the ID of a section, groups to a section with the
   same ID, and fields to an existing group with `GROUP_ADDITIONS`;
-- actions at the end; a header, sort order or merged set only where the base has none.
+- actions at the end; a header, sort order, merged set or `CREATE` only where the base has
+  none.
 
 Sections and groups that a package adds carry its namespace in their ID, e.g.
 `/TRDEMOOTTOUI/MARKETPLACE`. `examples/TRDEMOOTTOUI` shows the partner ID of `TRDEMOOTTO` this way in the
@@ -75,7 +80,7 @@ qualified names; fields, sections and actions that the service does not offer ar
 | Term | Type | Members |
 |---|---|---|
 | `Frontend.Header` | `HeaderType` | `TypeName`, `TypeNamePlural` (strings in the language of the metadata), `Title`, `Subtitle`, `Description` (property paths) |
-| `Frontend.ListPage` | `ListPageType` | `Columns` (collection of `Property`, `Width`, `Importance`), `FilterFields` (property paths), `SortOrder` (collection of `Property`, `Descending`), `Actions` (strings), `MergeSet` (string) |
+| `Frontend.ListPage` | `ListPageType` | `Columns` (collection of `Property`, `Width`, `Importance`), `FilterFields` (property paths), `SortOrder` (collection of `Property`, `Descending`), `Actions` (strings), `MergeSet` (string), `Create` (`FORM`, `APP` or `NONE`), `CreateApp` (string) |
 | `Frontend.DetailPage` | `DetailPageType` | `Sections` (collection of `Id`, `Title`, `Groups` with `Id`, `Title`, `Fields`, and `Table`, a navigation property path), `Actions` (strings) |
 
 The vocabulary in CSDL JSON is served at `/trfrontend/vocabularies/TRFRONTEND.UI.json`.

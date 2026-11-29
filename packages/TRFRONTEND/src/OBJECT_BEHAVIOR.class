@@ -139,6 +139,14 @@ public class /TRFRONTEND/OBJECT_BEHAVIOR implements /TRBASE/OBJECT_TYPE_BEHAVIOR
   private method CHECK_UI_ANNOTATIONS(info: /TRBASE/OBJECT_INFO, messages: array of /TRBASE/OBJECT_MESSAGE) returns array of /TRBASE/OBJECT_MESSAGE raises /RT/EXCEPTION
     var ui = transform info.CONTENT using /TRBASE/JSON into /TRFRONTEND/UI_ANNOTATIONS
     var own = "/" + info.PACKAGE_ID + "/"
+    var list = ui.LIST
+    if list is not null
+      if list.CREATE is not null and list.CREATE = /TRFRONTEND/CREATE_MODE.APP and list.CREATE_APP is null
+        messages = ERROR(messages, info.NAME, "/LIST/CREATE_APP", "a list that creates with an app needs CREATE_APP")
+      elseif list.CREATE_APP is not null and (list.CREATE is null or list.CREATE <> /TRFRONTEND/CREATE_MODE.APP)
+        messages = ERROR(messages, info.NAME, "/LIST/CREATE_APP", "CREATE_APP needs CREATE APP")
+      end
+    end
     var detail = ui.DETAIL
     if detail is null
       return messages

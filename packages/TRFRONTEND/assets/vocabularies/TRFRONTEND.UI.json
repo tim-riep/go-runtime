@@ -87,6 +87,14 @@
       "MergeSet": {
         "$Nullable": true,
         "@Core.Description": "An entity set of the service with the same properties whose entities the list shows as well, such as shipped entries beside local ones"
+      },
+      "Create": {
+        "$Nullable": true,
+        "@Core.Description": "How the list and tables of the entity create entities: FORM, the generic form (also when absent), APP, the app CreateApp, or NONE, not at all"
+      },
+      "CreateApp": {
+        "$Nullable": true,
+        "@Core.Description": "The app that creates entities when Create is APP"
       }
     },
     "ColumnType": {

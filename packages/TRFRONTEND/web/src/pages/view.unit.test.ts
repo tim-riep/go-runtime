@@ -40,7 +40,7 @@ describe('list view', () => {
     expect(status?.computed).toBe(true);
     expect(status?.fixedValues?.[1]).toEqual({ value: 'BLOCKED', label: 'Blocked for postings' });
     const country = v.filterFields.find((f) => f.name === 'COUNTRY');
-    expect(country?.valueHelp).toEqual({ set: 'Countries', property: 'COUNTRY_CODE', search: ['COUNTRY_CODE', 'NAME', 'CURRENCY'] });
+    expect(country?.valueHelp).toEqual({ set: 'Countries', property: 'COUNTRY_CODE', search: ['COUNTRY_CODE', 'NAME', 'CURRENCY'], conditions: [] });
     if (!country?.valueHelp) throw new Error('no value help');
     expect(valueHelpFilter(country.valueHelp, "Côte d'I")).toBe(
       "contains(tolower(COUNTRY_CODE),'côte d''i') or contains(tolower(NAME),'côte d''i') or contains(tolower(CURRENCY),'côte d''i')",
@@ -49,6 +49,33 @@ describe('list view', () => {
     const id = v.columns[0]?.field;
     expect(id).toMatchObject({ key: true, immutable: true, label: 'Company' });
     expect(v.columns[1]?.field.mandatory).toBe(true);
+  });
+
+  it('restricts a value help by the other fields of the foreign key', () => {
+    const doc = JSON.parse(readFileSync(new URL('../../test/fixtures/company-service.json', import.meta.url), 'utf8'));
+    doc.TRDEMOFIN.$Annotations['TRDEMOFIN.TRDEMOFIN_COMPANIES/COUNTRY']['@RT.ValueList'].Parameters.unshift({
+      LocalProperty: { $PropertyPath: 'NAME' },
+      ValueListProperty: 'NAME',
+    });
+    const help = listView(parseMetadata(doc), 'Companies').filterFields.find((f) => f.name === 'COUNTRY')?.valueHelp;
+    if (!help) throw new Error('no value help');
+    expect(help.conditions).toEqual([{ local: 'NAME', property: 'NAME', type: 'Edm.String' }]);
+    expect(valueHelpFilter(help, '', { NAME: null })).toBeUndefined();
+    expect(valueHelpFilter(help, '', { NAME: '' })).toBe("NAME eq ''");
+    expect(valueHelpFilter(help, 'at', { NAME: "O'Neil" })).toBe(
+      "NAME eq 'O''Neil' and (contains(tolower(COUNTRY_CODE),'at') or contains(tolower(NAME),'at') or contains(tolower(CURRENCY),'at'))",
+    );
+  });
+
+  it('creates with the generic form, an app or not at all', () => {
+    const doc = JSON.parse(readFileSync(new URL('../../test/fixtures/company-service.json', import.meta.url), 'utf8'));
+    const lp = doc.TRDEMOFIN.$Annotations['TRDEMOFIN.TRDEMOFIN_COMPANIES']['@Frontend.ListPage'];
+    expect(v.createApp).toBeNull();
+    lp.Create = 'APP';
+    lp.CreateApp = '/TRDEMOFINUI/NEW_COMPANY';
+    expect(listView(parseMetadata(doc), 'Companies')).toMatchObject({ insertable: true, createApp: '/TRDEMOFINUI/NEW_COMPANY' });
+    lp.Create = 'NONE';
+    expect(listView(parseMetadata(doc), 'Companies')).toMatchObject({ insertable: false, createApp: null });
   });
 
   it('shows the key and all fields without annotations', () => {

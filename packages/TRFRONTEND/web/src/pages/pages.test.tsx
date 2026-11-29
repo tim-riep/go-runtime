@@ -97,10 +97,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(entity: string | null, onNavigate = vi.fn()) {
+function show(entity: string | null, onNavigate = vi.fn(), onOpen = vi.fn()) {
   render(
     <TruiProvider>
-      <ListApp app={app} entity={entity} params={{}} texts={textsOf('en')} onNavigate={onNavigate} onSignedOut={vi.fn()} />
+      <ListApp app={app} entity={entity} params={{}} texts={textsOf('en')} onNavigate={onNavigate} onOpen={onOpen} onSignedOut={vi.fn()} />
       <FeedbackHost />
     </TruiProvider>,
   );
@@ -146,6 +146,19 @@ describe('list page', () => {
     await userEvent.click(await screen.findByRole('option', { name: /No/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Go' }));
     await waitFor(() => expect(filterOf()).toBe('KEY_ACCOUNT eq false'));
+  });
+
+  it('creates with the app that the annotations name', async () => {
+    const m = structuredClone(companyService) as Record<string, any>;
+    Object.assign(m.TRDEMOFIN.$Annotations['TRDEMOFIN.TRDEMOFIN_COMPANIES']['@Frontend.ListPage'], { Create: 'APP', CreateApp: '/TRDEMOFINUI/NEW_COMPANY' });
+    metadata = m;
+    const onNavigate = vi.fn();
+    const onOpen = vi.fn();
+    show(null, onNavigate, onOpen);
+    await screen.findByText('Globex');
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(onOpen).toHaveBeenCalledWith('/TRDEMOFINUI/NEW_COMPANY', {});
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it('deletes selected entries with their ETag after confirmation', async () => {

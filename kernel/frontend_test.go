@@ -102,6 +102,12 @@ func TestFrontendObjectRules(t *testing.T) {
 			"object /TRFDEMO/NOPE does not exist"},
 		{"section of another namespace", "objects/TRFRONTEND/UI_ANNOTATIONS/COMPANIES_UI.json", `{"name":"/TRFDEMO/COMPANIES_UI","content":{"ENTITY":"/TRDEMOFIN/COMPANIES",
 			"DETAIL":{"SECTIONS":[{"ID":"/TRDEMOOTTO/MARKET"}]}}}`, "carries the namespace of another package"},
+		{"create with an app without app", "objects/TRFRONTEND/UI_ANNOTATIONS/COMPANIES_UI.json", `{"name":"/TRFDEMO/COMPANIES_UI","content":{"ENTITY":"/TRDEMOFIN/COMPANIES",
+			"LIST":{"CREATE":"APP"}}}`, "a list that creates with an app needs CREATE_APP"},
+		{"app without create with an app", "objects/TRFRONTEND/UI_ANNOTATIONS/COMPANIES_UI.json", `{"name":"/TRFDEMO/COMPANIES_UI","content":{"ENTITY":"/TRDEMOFIN/COMPANIES",
+			"LIST":{"CREATE":"NONE","CREATE_APP":"/TRFDEMO/HELP"}}}`, "CREATE_APP needs CREATE APP"},
+		{"create with a missing app", "objects/TRFRONTEND/UI_ANNOTATIONS/COMPANIES_UI.json", `{"name":"/TRFDEMO/COMPANIES_UI","content":{"ENTITY":"/TRDEMOFIN/COMPANIES",
+			"LIST":{"CREATE":"APP","CREATE_APP":"/TRFDEMO/NOPE"}}}`, "object /TRFDEMO/NOPE does not exist"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -24,6 +24,9 @@
 //                                an entity of a contained navigation, which
 //                                has no entity set of its own and lives below
 //                                its parent; new/… along it creates one
+//
+// A list whose UI annotations name an app for creating opens that app instead
+// of new/….
 
 import { Banner, Spinner } from '@tim-riep/trui';
 import { useToast } from '@tim-riep/trui/core';
@@ -42,6 +45,8 @@ export interface ListAppProps {
   texts: Record<TextKey, string>;
   /** Shows another entity of the app, or the list for null. */
   onNavigate: (entity: string | null) => void;
+  /** Opens another app with parameters. */
+  onOpen: (app: string, params: Record<string, string>) => void;
   onSignedOut: () => void;
 }
 
@@ -50,7 +55,7 @@ export function setOfPath(model: ServiceModel, path: string): EntitySet | null {
   return resolvePath(model, path)?.set ?? null;
 }
 
-export function ListApp({ app, entity, params, texts, onNavigate, onSignedOut }: ListAppProps) {
+export function ListApp({ app, entity, params, texts, onNavigate, onOpen, onSignedOut }: ListAppProps) {
   const client = useMemo(
     () => new ODataClient(app.TARGET.URL ?? '', { csrfToken: currentCsrfToken, language: currentLanguage }),
     [app.TARGET.URL],
@@ -79,6 +84,13 @@ export function ListApp({ app, entity, params, texts, onNavigate, onSignedOut }:
   const listSet = app.TARGET.ENTITY_SET ?? '';
   if (!model.entitySets[listSet]) return <Banner tone="error">{texts.appUnknown}</Banner>;
   const list = listView(model, listSet);
+  // Creates along a collection path, e.g. Companies or Companies('C1')/Contacts.
+  const create = (collection: string) => {
+    const set = setOfPath(model, collection);
+    const createApp = set ? listView(model, set).createApp : null;
+    if (createApp !== null) onOpen(createApp, {});
+    else onNavigate(`new/${collection}`);
+  };
 
   if (entity === null) {
     return (
@@ -90,7 +102,7 @@ export function ListApp({ app, entity, params, texts, onNavigate, onSignedOut }:
         texts={texts}
         params={params}
         onOpen={onNavigate}
-        onCreate={() => onNavigate(`new/${listSet}`)}
+        onCreate={() => create(listSet)}
         onError={onError}
       />
     );
@@ -117,7 +129,7 @@ export function ListApp({ app, entity, params, texts, onNavigate, onSignedOut }:
       createPath={path}
       readOnly={shipped}
       onOpen={onNavigate}
-      onCreate={(collection) => onNavigate(`new/${collection}`)}
+      onCreate={create}
       onCreated={(p) => onNavigate(p)}
       onDeleted={() => onNavigate(back)}
       onError={onError}

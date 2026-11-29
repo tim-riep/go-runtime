@@ -14,7 +14,8 @@
 
 
 // Shows and edits the value of one field by its type: fixed values as a
-// selection, value helps as a lookup, booleans as a checkbox, dates with a
+// selection, value helps as a lookup that offers only the values matching the
+// other fields of the foreign key, booleans as a checkbox, dates with a
 // date picker, numbers exactly as decimal strings, text otherwise. null and
 // "" stay apart: a nullable text field can be emptied to null.
 
@@ -53,10 +54,12 @@ export interface FieldEditorProps {
   client: ODataClient;
   /** Messages of the server at this field. */
   error: string | null;
+  /** The values of the other fields, which restrict the values of a value help. */
+  values?: Record<string, Value | undefined>;
 }
 
 /** The input of a field. */
-export function FieldEditor({ field, value, onChange, id, readOnly, client, error }: FieldEditorProps) {
+export function FieldEditor({ field, value, onChange, id, readOnly, client, error, values }: FieldEditorProps) {
   const p = field.property;
   const nullable = p.nullable;
   const state = defined({ valueState: error ? ('error' as const) : undefined, valueStateMessage: error ?? undefined });
@@ -74,7 +77,7 @@ export function FieldEditor({ field, value, onChange, id, readOnly, client, erro
   if (field.valueHelp) {
     const help = field.valueHelp;
     const fetchItems = async ({ query, offset, limit }: { query: string; offset: number; limit: number }) => {
-      const filter = query ? valueHelpFilter(help, query) : undefined;
+      const filter = valueHelpFilter(help, query, values);
       const page = await client.query(help.set, defined({ filter, top: limit, skip: offset, count: true, orderby: help.property }));
       return {
         items: page.value.map((e) => ({ value: String(e[help.property] ?? ''), label: String(e[help.property] ?? ''), description: describe(e, help.property) })),

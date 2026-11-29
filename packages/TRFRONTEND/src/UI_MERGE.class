@@ -96,6 +96,10 @@ public class /TRFRONTEND/UI_MERGE
       end
       bl.ACTIONS = actions
       bl.MERGE_SET = bl.MERGE_SET default ml.MERGE_SET
+      if bl.CREATE is null
+        bl.CREATE = ml.CREATE
+        bl.CREATE_APP = ml.CREATE_APP
+      end
       out.LIST = bl
     end
     var bd = out.DETAIL

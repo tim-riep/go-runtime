@@ -28,6 +28,14 @@
     {
       "name": "MERGE_SET",
       "dataElement": "/TRFRONTEND/MERGE_SET"
+    },
+    {
+      "name": "CREATE",
+      "dataElement": "/TRFRONTEND/CREATE_MODE"
+    },
+    {
+      "name": "CREATE_APP",
+      "dataElement": "/TRFRONTEND/APP_NAME"
     }
   ]
 }

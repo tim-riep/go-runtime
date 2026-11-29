@@ -1,0 +1,20 @@
+{
+  "name": "/TRFRONTEND/CREATE_MODE",
+  "description": "How a list creates entities",
+  "type": "CHAR",
+  "length": 4,
+  "values": [
+    {
+      "value": "FORM",
+      "description": "The generic form of the entity"
+    },
+    {
+      "value": "APP",
+      "description": "An app of its own"
+    },
+    {
+      "value": "NONE",
+      "description": "Not from the list"
+    }
+  ]
+}

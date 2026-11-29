@@ -87,6 +87,7 @@ export function ActionDialog({ model, action, client, texts, initial = {}, onRun
               readOnly={false}
               client={client}
               error={null}
+              values={values}
             />
           </FormField>
         ))}

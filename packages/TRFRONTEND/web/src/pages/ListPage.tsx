@@ -302,6 +302,7 @@ export function ListPage({ client, model, view, texts, params, onOpen, onCreate,
                   readOnly={false}
                   client={client}
                   error={null}
+                  values={values}
                 />
               )}
             </FormField>

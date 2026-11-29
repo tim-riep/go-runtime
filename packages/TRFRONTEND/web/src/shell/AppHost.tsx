@@ -115,7 +115,7 @@ export function AppHost({ app, params, entity, texts, language, onNavigate, onOp
   }
   switch (app.TARGET.KIND) {
     case 'LIST':
-      return <ListApp app={app} entity={entity} params={params} texts={texts} onNavigate={onNavigate} onSignedOut={onSignedOut} />;
+      return <ListApp app={app} entity={entity} params={params} texts={texts} onNavigate={onNavigate} onOpen={onOpen} onSignedOut={onSignedOut} />;
     case 'PAGE':
       return <iframe className="trfrontend-page" title={app.TITLE} src={pageUrl(app, params)} />;
     case 'REMOTE':

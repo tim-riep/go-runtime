@@ -20,7 +20,7 @@
 // fields. Without annotations of TRFRONTEND a page shows the key and all
 // fields.
 
-import { type AnnotationValue, type Annotations, annotation, type EntitySet, literal, type Property, type ServiceModel } from '../odata/index.ts';
+import { type AnnotationValue, type Annotations, annotation, type EntitySet, literal, type Property, type ServiceModel, type Value } from '../odata/index.ts';
 
 export interface FixedValue {
   value: string;
@@ -34,6 +34,19 @@ export interface ValueHelp {
   property: string;
   /** The text properties of that set that a search looks in: the property first. */
   search: string[];
+  /**
+   * The other fields of the foreign key, e.g. COMPANY for the accounts of a
+   * company: with a value they restrict the values of the help.
+   */
+  conditions: ValueHelpCondition[];
+}
+
+export interface ValueHelpCondition {
+  /** The field of the entity. */
+  local: string;
+  /** The property of the set of the help, with its type. */
+  property: string;
+  type: string;
 }
 
 /** A field of an entity with what the pages need to show and edit it. */
@@ -71,7 +84,9 @@ export interface ListView {
   actions: string[];
   /** A second, read-only entity set shown in the same list, e.g. shipped entries. */
   mergeSet: EntitySet | null;
+  /** Create shows the generic form or, with an app, opens that; false when nothing is created. */
   insertable: boolean;
+  createApp: string | null;
   deletable: boolean;
 }
 
@@ -165,8 +180,15 @@ export function fieldOf(m: ServiceModel, set: EntitySet, p: Property): Field {
       .map(record)
       .find((x) => path(x.LocalProperty) === p.name);
     const property = str(param?.ValueListProperty) ?? p.name;
-    const texts = (m.entitySets[vl.EntitySet]?.type.properties ?? []).filter((x) => x.type === 'Edm.String').map((x) => x.name);
-    valueHelp = { set: vl.EntitySet, property, search: [property, ...texts.filter((x) => x !== property)] };
+    const props = m.entitySets[vl.EntitySet]?.type.properties ?? [];
+    const texts = props.filter((x) => x.type === 'Edm.String').map((x) => x.name);
+    const conditions: ValueHelpCondition[] = [];
+    for (const x of list(vl.Parameters).map(record)) {
+      const local = path(x.LocalProperty);
+      const other = props.find((y) => y.name === str(x.ValueListProperty));
+      if (local !== null && local !== p.name && other) conditions.push({ local, property: other.name, type: other.type });
+    }
+    valueHelp = { set: vl.EntitySet, property, search: [property, ...texts.filter((x) => x !== property)], conditions };
   }
   return {
     name: p.name,
@@ -228,7 +250,15 @@ export function listView(m: ServiceModel, entitySet: EntitySet | string): ListVi
   };
   if (lp === undefined) {
     const columns = [...fields.values()].map((field) => ({ field, width: null, importance: field.key ? 'HIGH' : 'MEDIUM' }) as Column);
-    return { ...base, columns, filterFields: pick(fields, set.type.key), sort: set.type.key.map((k) => ({ field: k, descending: false })), actions: [], mergeSet: null };
+    return {
+      ...base,
+      columns,
+      filterFields: pick(fields, set.type.key),
+      sort: set.type.key.map((k) => ({ field: k, descending: false })),
+      actions: [],
+      mergeSet: null,
+      createApp: null,
+    };
   }
   const r = record(lp);
   const columns: Column[] = [];
@@ -240,8 +270,12 @@ export function listView(m: ServiceModel, entitySet: EntitySet | string): ListVi
     }
   }
   const merge = str(r.MergeSet);
+  const create = str(r.Create);
+  const createApp = create === 'APP' ? str(r.CreateApp) : null;
   return {
     ...base,
+    insertable: base.insertable && create !== 'NONE' && (create !== 'APP' || createApp !== null),
+    createApp,
     columns,
     filterFields: pick(fields, list(r.FilterFields).map(path)),
     sort: list(r.SortOrder)
@@ -309,9 +343,18 @@ export function detailView(m: ServiceModel, entitySet: EntitySet | string): Deta
  * The filter of a search in a value help: any of its text properties
  * contains the query, regardless of case.
  */
-export function valueHelpFilter(help: ValueHelp, query: string): string {
-  const q = literal(query.toLowerCase(), 'Edm.String');
-  return help.search.map((p) => `contains(tolower(${p}),${q})`).join(' or ');
+export function valueHelpFilter(help: ValueHelp, query: string, values: Record<string, Value | undefined> = {}): string | undefined {
+  const parts: string[] = [];
+  for (const c of help.conditions) {
+    const v = values[c.local];
+    if (v !== null && v !== undefined) parts.push(`${c.property} eq ${literal(v, c.type)}`);
+  }
+  if (query) {
+    const q = literal(query.toLowerCase(), 'Edm.String');
+    const search = help.search.map((p) => `contains(tolower(${p}),${q})`).join(' or ');
+    parts.push(parts.length > 0 ? `(${search})` : search);
+  }
+  return parts.length > 0 ? parts.join(' and ') : undefined;
 }
 
 /**

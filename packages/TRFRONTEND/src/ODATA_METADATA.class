@@ -167,6 +167,14 @@ public class /TRFRONTEND/ODATA_METADATA implements /TRBASE/ODATA_METADATA_EXTENS
     if merge is not null
       v.STRING(root, "MergeSet", merge)
     end
+    var create = list.CREATE
+    if create is not null
+      v.STRING(root, "Create", create.NAME())
+      var app = list.CREATE_APP
+      if app is not null
+        v.STRING(root, "CreateApp", app)
+      end
+    end
     return ANNOTATION(target, "Frontend.ListPage", v)
   end
 

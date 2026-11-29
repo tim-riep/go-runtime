@@ -249,6 +249,7 @@ export function DetailPage(props: DetailPageProps) {
                               readOnly={false}
                               client={client}
                               error={errorOf(f)}
+                              values={current}
                             />
                           ) : (
                             <output id={id} className="trfrontend-value">
