@@ -115,7 +115,8 @@
         {
           "FIELD": "ITEM_NO"
         }
-      ]
+      ],
+      "CREATE": "NONE"
     },
     "DETAIL": {
       "SECTIONS": [

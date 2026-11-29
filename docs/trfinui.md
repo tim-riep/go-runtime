@@ -15,7 +15,7 @@ entities of an entity as tables on its detail page:
 |---|---|
 | `/TRFIN/CONFIGURATION_SERVICE` | currencies (texts), charts of accounts (texts), companies (further ledgers), ledgers (texts), ledger groups (members, texts), document types (texts), balance sheet structures (nodes, texts), nodes (account ranges, texts), posting periods |
 | `/TRFIN/MASTER_DATA_SERVICE` | accounts of charts (texts), accounts of companies, the company data of customers and suppliers |
-| `/TRFIN/JOURNAL_ENTRY_SERVICE` | journal entries (items, ledger entries, cleared items) with the actions `REVERSE` in the list and `REVERSE` and `RESET_CLEARING` on the detail page; items; ledger entries; cleared items |
+| `/TRFIN/JOURNAL_ENTRY_SERVICE` | journal entries (items, ledger entries, cleared items) with the actions `REVERSE` in the list and `REVERSE` and `RESET_CLEARING` on the detail page, where `Create` opens `POST_JOURNAL_ENTRY`; items, which are not created on their own; ledger entries; cleared items |
 
 `/TRFINUI/PARTNERS_UI` adds the sections `/TRFINUI/CUSTOMER_DATA` and
 `/TRFINUI/SUPPLIER_DATA` with the company data as tables to the detail page of the partner of

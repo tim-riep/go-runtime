@@ -1,6 +1,6 @@
 {
   "id": "TRFINUI",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The user interface of the general ledger of TRFIN: pages, apps, tiles and spaces",
   "requires": [
     {
@@ -9,7 +9,7 @@
     },
     {
       "id": "TRFRONTEND",
-      "version": ">=1.1.0",
+      "version": ">=1.2.0",
       "source": "github.com/tim-riep/go-runtime/packages/TRFRONTEND"
     },
     {
@@ -19,7 +19,7 @@
     },
     {
       "id": "TRFIN",
-      "version": ">=1.0.0",
+      "version": ">=1.0.1",
       "source": "github.com/tim-riep/go-runtime/packages/TRFIN"
     },
     {

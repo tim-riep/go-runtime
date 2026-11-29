@@ -191,6 +191,16 @@ func TestFrontendLedgerUIMetadata(t *testing.T) {
 		if acts, _ := entry["Actions"].([]any); len(acts) != 2 || !strings.HasSuffix(acts[0].(string), ".REVERSE") || !strings.HasSuffix(acts[1].(string), ".RESET_CLEARING") {
 			t.Errorf("actions of journal entries: %v", entry["Actions"])
 		}
+		// Entries are created with the posting page, items only with their entry.
+		if lp := js.term("TRFIN_JOURNAL_ENTRIES", "ListPage"); lp["Create"] != "APP" || lp["CreateApp"] != "/TRFINUI/POST_JOURNAL_ENTRY" {
+			t.Errorf("creating journal entries: %v %v", lp["Create"], lp["CreateApp"])
+		}
+		if lp := js.term("TRFIN_JOURNAL_ENTRY_ITEMS", "ListPage"); lp["Create"] != "NONE" || lp["CreateApp"] != nil {
+			t.Errorf("creating items: %v %v", lp["Create"], lp["CreateApp"])
+		}
+		if lp := js.term("TRFIN_LEDGER_ENTRIES", "ListPage"); lp["Create"] != nil {
+			t.Errorf("creating ledger entries: %v", lp["Create"])
+		}
 		if got := paths(js.term("TRFIN_LEDGER_ENTRIES", "ListPage")["FilterFields"], ""); !strings.Contains(got, "OPEN_ITEM") || !strings.HasPrefix(got, "LEDGER COMPANY") {
 			t.Errorf("filters of ledger entries: %s", got)
 		}

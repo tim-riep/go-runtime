@@ -105,7 +105,9 @@
         {
           "ACTION": "REVERSE"
         }
-      ]
+      ],
+      "CREATE": "APP",
+      "CREATE_APP": "/TRFINUI/POST_JOURNAL_ENTRY"
     },
     "DETAIL": {
       "SECTIONS": [

@@ -13,7 +13,8 @@
 // limitations under the License.
 // The remote apps of TRFINUI in real browsers against rt serve, loaded by
 // the shell of TRFRONTEND with Module Federation: entering and posting a
-// journal entry, an error at an item, clearing an invoice of a customer
+// journal entry, creating entries from their list with the posting page, an
+// error at an item, clearing an invoice of a customer
 // with a payment, the balance sheet with expand, collapse, export and the
 // drill-down to a journal entry, the company data of a customer in the
 // business partner app of TRBPUI, and axe on the pages.
@@ -113,6 +114,23 @@ for (const name of names) {
       await page.getByRole('button', { name: 'Open journal entry' }).click();
       await page.getByRole('heading', { level: 1 }).filter({ hasText: /\d/ }).waitFor();
       await page.getByText(`Browser test ${name}`).first().waitFor();
+      await context.close();
+    });
+
+    it('creates journal entries with the posting page and items only with their entry', async () => {
+      const context = await browser.newContext({ locale: 'en-US' });
+      const page = await context.newPage();
+      await signIn(page);
+      await openTile(page, 'Accounting', '/TRFINUI/JOURNAL_ENTRIES_TILE');
+      const list = page.getByRole('grid', { name: 'Journal entries' });
+      await list.getByRole('row').nth(1).waitFor();
+      await list.getByRole('row').nth(1).click();
+      await page.getByRole('grid', { name: 'Items', exact: true }).waitFor();
+      expect(await page.getByRole('toolbar', { name: 'Items', exact: true }).count()).toBe(0);
+      await page.goBack();
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await page.getByRole('button', { name: 'Post', exact: true }).waitFor();
+      await page.getByRole('grid', { name: 'Items', exact: true }).waitFor();
       await context.close();
     });
 
