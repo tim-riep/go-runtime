@@ -61,19 +61,21 @@ interface Call {
 }
 let calls: Call[] = [];
 let patchAnswer: () => Response;
+let metadata: unknown = companyService;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 
 beforeEach(() => {
   calls = [];
+  metadata = companyService;
   patchAnswer = () => json({ ...companies[0], NAME: 'Acme AG' }, 200, { ETag: 'W/"2"' });
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const c: Call = { method: init?.method ?? 'GET', url, headers: (init?.headers ?? {}) as Record<string, string>, body: init?.body as string | undefined };
     calls.push(c);
     const u = new URL(url, 'http://x');
     const rest = decodeURIComponent(u.pathname.slice('/rt/odata/trdemofin/company_service/'.length));
-    if (rest === '$metadata') return json(companyService);
+    if (rest === '$metadata') return json(metadata);
     if (rest === 'Companies' && c.method === 'GET') {
       const filter = u.searchParams.get('$filter');
       const rows = filter?.includes("COUNTRY eq 'AT'") ? companies.filter((x) => x.COUNTRY === 'AT') : companies;
@@ -126,6 +128,24 @@ describe('list page', () => {
     expect(filtered.length).toBeGreaterThan(0);
     await userEvent.click(await screen.findByText('Acme'));
     expect(nav).toHaveBeenCalledWith(`Companies(${encodeURIComponent("'C1'")})`);
+  });
+
+  it('filters a boolean field by yes, no or nothing', async () => {
+    const m = structuredClone(companyService) as Record<string, any>;
+    m.TRDEMOFIN.TRDEMOFIN_COMPANIES.KEY_ACCOUNT = { $Type: 'Edm.Boolean' };
+    m.TRDEMOFIN.$Annotations['TRDEMOFIN.TRDEMOFIN_COMPANIES']['@Frontend.ListPage'].FilterFields.push({ $PropertyPath: 'KEY_ACCOUNT' });
+    metadata = m;
+    show(null);
+    await screen.findByText('Globex');
+    const filterOf = () => new URL(calls.filter((c) => c.url.includes('Companies?')).at(-1)!.url, 'http://x').searchParams.get('$filter');
+    await userEvent.click(await screen.findByRole('combobox', { name: 'KEY_ACCOUNT' }));
+    await userEvent.click(await screen.findByRole('option', { name: /Yes/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Go' }));
+    await waitFor(() => expect(filterOf()).toBe('KEY_ACCOUNT eq true'));
+    await userEvent.click(screen.getByRole('combobox', { name: 'KEY_ACCOUNT' }));
+    await userEvent.click(await screen.findByRole('option', { name: /No/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Go' }));
+    await waitFor(() => expect(filterOf()).toBe('KEY_ACCOUNT eq false'));
   });
 
   it('deletes selected entries with their ETag after confirmation', async () => {

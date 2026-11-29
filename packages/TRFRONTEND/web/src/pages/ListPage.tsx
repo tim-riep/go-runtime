@@ -20,8 +20,10 @@
 // those of the merge set, which cannot be changed. Unbound actions of the
 // list (action imports) run without selection; a parameter SOURCE starts
 // with the key of the one selected entry, e.g. to copy a shipped entry.
+// A filter on a boolean field selects yes, no or nothing, which a checkbox
+// cannot show.
 
-import { Banner, Button, Form, FormField, PageHeader, Table, type TableColumn, type TableSort, Tag, Toolbar, type ToolbarItem } from '@tim-riep/trui';
+import { Banner, Button, Form, FormField, PageHeader, Select, Table, type TableColumn, type TableSort, Tag, Toolbar, type ToolbarItem } from '@tim-riep/trui';
 import { useMessageDialog, useToast } from '@tim-riep/trui/core';
 import { useEffect, useState } from 'react';
 import { type Entity, keyPredicate, type ODataClient, type ServiceModel, type Value } from '../odata/index.ts';
@@ -280,15 +282,28 @@ export function ListPage({ client, model, view, texts, params, onOpen, onCreate,
         >
           {view.filterFields.map((f) => (
             <FormField key={f.name} label={f.label} inputId={`filter-${f.name}`}>
-              <FieldEditor
-                field={{ ...f, mandatory: false, property: { ...f.property, nullable: true } }}
-                id={`filter-${f.name}`}
-                value={values[f.name] ?? null}
-                onChange={(v) => setValues((old) => ({ ...old, [f.name]: v === null ? null : String(v) }))}
-                readOnly={false}
-                client={client}
-                error={null}
-              />
+              {f.property.type === 'Edm.Boolean' ? (
+                <Select
+                  id={`filter-${f.name}`}
+                  items={[
+                    { value: 'true', label: texts.yes },
+                    { value: 'false', label: texts.no },
+                  ]}
+                  nullable
+                  value={values[f.name] ?? null}
+                  onChange={(v) => setValues((old) => ({ ...old, [f.name]: v }))}
+                />
+              ) : (
+                <FieldEditor
+                  field={{ ...f, mandatory: false, property: { ...f.property, nullable: true } }}
+                  id={`filter-${f.name}`}
+                  value={values[f.name] ?? null}
+                  onChange={(v) => setValues((old) => ({ ...old, [f.name]: v === null ? null : String(v) }))}
+                  readOnly={false}
+                  client={client}
+                  error={null}
+                />
+              )}
             </FormField>
           ))}
           <div className="trfrontend-filter-buttons">
