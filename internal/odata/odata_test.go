@@ -81,3 +81,19 @@ func TestExpandOptionsNeedTheirParenthesis(t *testing.T) {
 		t.Fatalf("$expand with options: %+v %v", q, e)
 	}
 }
+
+func TestDateLiteralsAreDates(t *testing.T) {
+	m := itemsModel(t)
+	items := m.Set("Items").Type
+	for _, filter := range []string{"DUE_ON eq 2026-13-45", "DUE_ON in (2026-01-01, 2026-02-30)", "DUE_ON gt -2026-01-01"} {
+		if x, e := odata.ParseFilter(filter, items); e == nil || e.Status != http.StatusBadRequest || e.Code != odata.CodeInvalidValue {
+			t.Errorf("%s: %+v %v", filter, x, e)
+		}
+	}
+	if _, e := odata.ParseFilter("DUE_ON eq 2028-02-29", items); e != nil {
+		t.Fatal(e)
+	}
+	if p, e := odata.ParsePath(companyModel(t), "ExchangeRates(FROM_CURRENCY='EUR',TO_CURRENCY='USD',VALID_FROM=2026-02-30)"); e == nil {
+		t.Errorf("key with a wrong date: %+v", p)
+	}
+}

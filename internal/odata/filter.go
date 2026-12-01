@@ -513,6 +513,9 @@ func literalFor(p *Property, l Literal) (Literal, *Error) {
 		if l.Kind != LitDate {
 			return wrong()
 		}
+		if _, err := time.Parse(model.DateLayout, l.Text); err != nil {
+			return Literal{}, Errorf(http.StatusBadRequest, CodeInvalidValue, p.Name, err.Error())
+		}
 	case model.Timestamp:
 		if l.Kind != LitDateTimeOffset {
 			return wrong()
