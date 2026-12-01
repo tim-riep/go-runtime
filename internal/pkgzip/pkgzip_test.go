@@ -77,8 +77,8 @@ func TestOpen(t *testing.T) {
 	if fsys, err := pkgzip.Open("nested.zip", nested, pkgzip.DefaultLimits, pkgzip.Options{}); err != nil || read(t, fsys, "manifest.json") != "m" {
 		t.Fatalf("nested: %v", err)
 	}
-	repo := archive(t, entry{name: "tim-riep-erp-0123abc/README.md", data: "r"}, entry{name: "tim-riep-erp-0123abc/packages/TRDEMOFIN/manifest.json", data: "fin"},
-		entry{name: "tim-riep-erp-0123abc/packages/TRDEMOOTTO/manifest.json", data: "otto"})
+	repo := archive(t, entry{name: "owner-repo-0123abc/README.md", data: "r"}, entry{name: "owner-repo-0123abc/packages/TRDEMOFIN/manifest.json", data: "fin"},
+		entry{name: "owner-repo-0123abc/packages/TRDEMOOTTO/manifest.json", data: "otto"})
 	fsys, err = pkgzip.Open("repo.zip", repo, pkgzip.DefaultLimits, pkgzip.Options{StripTop: true, Dir: "packages/TRDEMOOTTO"})
 	if err != nil || read(t, fsys, "manifest.json") != "otto" {
 		t.Fatalf("directory: %v", err)

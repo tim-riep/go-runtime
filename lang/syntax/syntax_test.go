@@ -54,7 +54,7 @@ func TestFormatGolden(t *testing.T) {
 
 // sources returns every source file of the repository and every
 // formatter input.
-func sources(t *testing.T) map[string]string {
+func sources(t testing.TB) map[string]string {
 	out := map[string]string{}
 	root := testutil.ModuleRoot(t)
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {

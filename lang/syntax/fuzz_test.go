@@ -21,20 +21,31 @@ import (
 )
 
 func seed(f *testing.F) {
-	for _, src := range sources(&testing.T{}) {
+	for _, src := range sources(f) {
 		f.Add(src)
 	}
 	f.Add("public class /X/A\nend\n")
 	f.Add(`"{a {"b"}}"`)
 }
 
-// FuzzLex requires that the lexer never panics and always ends with EOF.
+// FuzzLex requires that the lexer never panics, always ends with EOF and
+// keeps the tokens in the order of the source.
 func FuzzLex(f *testing.F) {
 	seed(f)
 	f.Fuzz(func(t *testing.T, src string) {
 		toks, _ := syntax.Lex(src)
 		if len(toks) == 0 || toks[len(toks)-1].Kind != syntax.EOF {
 			t.Fatal("no EOF token")
+		}
+		// Positions do not go back and stay inside the source, also for
+		// bytes that are no UTF-8.
+		prev := syntax.Pos{Line: 1, Col: 1}
+		for _, tok := range toks {
+			p := tok.Pos
+			if p.Off < prev.Off || p.Off > len(src) || p.Line < prev.Line || p.Line == prev.Line && p.Col < prev.Col {
+				t.Fatalf("token %q at %+v after %+v", tok.Text, p, prev)
+			}
+			prev = p
 		}
 	})
 }
@@ -55,6 +66,33 @@ func FuzzParse(f *testing.F) {
 		}
 		if twice := syntax.Print(again); twice != out {
 			t.Fatalf("formatting changed again:\n%q\n%q", out, twice)
+		}
+	})
+}
+
+// FuzzParseExpr requires that every expression that parses without errors
+// prints as an expression that parses again and prints the same.
+func FuzzParseExpr(f *testing.F) {
+	for _, src := range []string{
+		"a / /X/C.LIMIT / B", "a/2", "a or b and not c = d", "-a * b + c mod d", "x default y + 1", "-a as INT8",
+		"o.A is not null and o.B", "f(1, \"x\")", "/X/C.M(a, b)", "a is null", "\"a {b} c {d + 1}\"", "-(-a)",
+		"((a + b) * (c - d))", "a.B.C(1).D", "1.50 + 2", "not not a", "a <> b", "x[1]", "\"{\"{a}\"}\"", "- -1",
+		"a default b default c", "(a)", "\"\"", "a = b = c", "",
+	} {
+		f.Add(src)
+	}
+	f.Fuzz(func(t *testing.T, src string) {
+		x, errs := syntax.ParseExpr(src)
+		if len(errs) > 0 {
+			return
+		}
+		out := syntax.PrintExpr(x)
+		again, errs := syntax.ParseExpr(out)
+		if len(errs) > 0 {
+			t.Fatalf("printed expression does not parse: %v\ninput: %q\noutput: %q", errs, src, out)
+		}
+		if twice := syntax.PrintExpr(again); twice != out {
+			t.Fatalf("printing changed again:\n%q\n%q", out, twice)
 		}
 	})
 }
