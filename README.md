@@ -1728,6 +1728,9 @@ with golden files in `testdata/golden`; after an intended change, update them wi
 go test ./internal/planner ./kernel ./lang/syntax -update
 ```
 
+`.github/workflows/ci.yml` runs `go vet ./...` and `go test -timeout 40m ./...` against SQLite
+and PostgreSQL on every push to a branch and on pull requests.
+
 The user interface of TRFRONTEND has tests of its own in `packages/TRFRONTEND/web`, which need
 Node 22: `npm test` runs the unit tests and the components in Chromium, Firefox and WebKit,
 `TRUI_PACKAGE=<TRUI directory or ZIP> npm run test:e2e` builds `rt`, sets up a database as in
