@@ -176,6 +176,7 @@ func parseKey(t *EntityType, pred string) ([]KeyValue, *Error) {
 		return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, "the key ("+pred+") does not fit "+t.Name)
 	}
 	var out []KeyValue
+	seen := map[*Property]bool{}
 	if len(t.Key) == 1 {
 		if toks, e := lex(pred); e == nil {
 			p := &parser{toks: toks, t: t}
@@ -200,9 +201,10 @@ func parseKey(t *EntityType, pred string) ([]KeyValue, *Error) {
 			return bad()
 		}
 		prop := t.Property(strings.TrimSpace(name))
-		if prop == nil || !prop.Key {
+		if prop == nil || !prop.Key || seen[prop] {
 			return bad()
 		}
+		seen[prop] = true
 		vt, e := lex(strings.TrimSpace(value))
 		if e != nil {
 			return nil, e
