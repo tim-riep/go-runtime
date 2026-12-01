@@ -26,18 +26,33 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"testing"
 
 	"golang.org/x/crypto/argon2"
 )
 
-// Parameters of Argon2id for new passwords.
 const (
-	argonMemory  = 64 * 1024 // KiB
-	argonTime    = 3
-	argonThreads = 2
-	argonKeyLen  = 32
-	saltLen      = 16
+	argonKeyLen = 32
+	saltLen     = 16
 )
+
+// hashParams are the parameters of Argon2id for new passwords. Hashes
+// carry their parameters, so CheckPassword reads them from the hash.
+var hashParams = struct {
+	memory  uint32 // KiB
+	time    uint32
+	threads uint8
+}{64 * 1024, 3, 2}
+
+// UseTestParameters makes HashPassword use the lowest cost of Argon2id,
+// only for TestMain of test binaries that hash many passwords. It panics
+// outside of tests.
+func UseTestParameters() {
+	if !testing.Testing() {
+		panic("auth: UseTestParameters outside of a test binary")
+	}
+	hashParams.memory, hashParams.time, hashParams.threads = 8, 1, 1
+}
 
 var b64 = base64.RawStdEncoding
 
@@ -47,8 +62,9 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
-	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemory, argonTime, argonThreads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
+	p := hashParams
+	key := argon2.IDKey([]byte(password), salt, p.time, p.memory, p.threads, argonKeyLen)
+	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, p.memory, p.time, p.threads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
 }
 
 // CheckPassword reports whether a password matches a hash of HashPassword.

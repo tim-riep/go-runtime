@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tim-riep/go-runtime/model"
@@ -133,7 +134,7 @@ func Login(ctx context.Context, s Store, name, password string) (*User, error) {
 	if a == nil {
 		// Spend the time of a check, so that the answer does not tell
 		// whether the user exists.
-		CheckPassword(dummyHash, password)
+		CheckPassword(dummyHash(), password)
 		return nil, ErrInvalid
 	}
 	hash, has := a.PasswordHash.Get()
@@ -151,7 +152,12 @@ func Login(ctx context.Context, s Store, name, password string) (*User, error) {
 	return &a.User, nil
 }
 
-var dummyHash, _ = HashPassword("go-runtime")
+// dummyHash is computed on first use, so that it has the parameters of
+// HashPassword at that time.
+var dummyHash = sync.OnceValue(func() string {
+	h, _ := HashPassword("go-runtime")
+	return h
+})
 
 // Bearer is authentication with an API token: Authorization: Bearer rt_...
 type Bearer struct{}

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +64,35 @@ func TestPasswords(t *testing.T) {
 	if h == h2 {
 		t.Error("the salt is not random")
 	}
+}
+
+// TestPasswordParameters hashes with the parameters for production when no
+// test parameters are set, and checks hashes of the lowest cost with the
+// parameters they carry.
+func TestPasswordParameters(t *testing.T) {
+	t.Run("production", func(t *testing.T) {
+		h, err := HashPassword("secret")
+		if err != nil || !strings.HasPrefix(h, "$argon2id$v=19$m=65536,t=3,p=2$") {
+			t.Fatalf("hash %s: %v", h, err)
+		}
+	})
+	t.Run("lowest cost", func(t *testing.T) {
+		withHashParams(t, 8, 1, 1)
+		h, err := HashPassword("secret")
+		if err != nil || !strings.HasPrefix(h, "$argon2id$v=19$m=8,t=1,p=1$") {
+			t.Fatalf("hash %s: %v", h, err)
+		}
+		if !CheckPassword(h, "secret") || CheckPassword(h, "Secret") {
+			t.Errorf("check of %s", h)
+		}
+	})
+}
+
+// withHashParams sets the parameters of HashPassword until the test ends.
+func withHashParams(t *testing.T, memory, time uint32, threads uint8) {
+	old := hashParams
+	hashParams.memory, hashParams.time, hashParams.threads = memory, time, threads
+	t.Cleanup(func() { hashParams = old })
 }
 
 func TestBasicAndBearer(t *testing.T) {
