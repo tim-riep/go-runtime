@@ -355,7 +355,7 @@ func ParseQuery(values url.Values, t *EntityType) (*Query, *Error) {
 	if x := values.Get("$expand"); x != "" {
 		for _, part := range splitOutside(x, ',') {
 			part = strings.TrimSpace(part)
-			name, opts, _ := strings.Cut(part, "(")
+			name, opts, paren := strings.Cut(part, "(")
 			if name == "*" {
 				return nil, notImplemented("$expand=*")
 			}
@@ -367,12 +367,15 @@ func ParseQuery(values url.Values, t *EntityType) (*Query, *Error) {
 				return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, t.Name+" has no navigation "+name)
 			}
 			ex := Expand{Nav: nav}
-			if opts != "" {
+			if paren {
 				if !strings.HasSuffix(opts, ")") {
 					return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, "the options of $expand need )")
 				}
 				for _, o := range splitOutside(strings.TrimSuffix(opts, ")"), ';') {
 					on, ov, _ := strings.Cut(o, "=")
+					if strings.TrimSpace(on) == "" {
+						return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, "an option of $expand "+name+" is empty")
+					}
 					if on != "$select" {
 						return nil, notImplemented(on + " inside $expand")
 					}

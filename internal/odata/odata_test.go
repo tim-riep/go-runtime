@@ -68,3 +68,16 @@ func TestKeyNamesAPropertyTwice(t *testing.T) {
 		t.Fatalf("key in another order: %+v %v", p, e)
 	}
 }
+
+func TestExpandOptionsNeedTheirParenthesis(t *testing.T) {
+	items := itemsModel(t).Set("Items").Type
+	for _, expand := range []string{"Parts(", "Parts($select=NAME", "Parts()", "Parts(),Regions"} {
+		if q, e := odata.ParseQuery(map[string][]string{"$expand": {expand}}, items); e == nil || e.Status != http.StatusBadRequest {
+			t.Errorf("$expand=%s: %+v %v", expand, q, e)
+		}
+	}
+	q, e := odata.ParseQuery(map[string][]string{"$expand": {"Parts($select=NAME),Regions"}}, items)
+	if e != nil || len(q.Expand) != 2 || len(q.Expand[0].Select) != 1 {
+		t.Fatalf("$expand with options: %+v %v", q, e)
+	}
+}
