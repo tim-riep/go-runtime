@@ -30,6 +30,7 @@ import (
 // references a package it does not require. Loading fails, so nothing can
 // be planned or installed.
 func TestNamespaceViolationNeverReachesTheDatabase(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -60,6 +61,7 @@ func TestNamespaceViolationNeverReachesTheDatabase(t *testing.T) {
 // bytes; the kernel shortens them with a hash, and the database keeps them
 // unchanged.
 func TestLongGeneratedNames(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

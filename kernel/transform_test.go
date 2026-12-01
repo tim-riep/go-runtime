@@ -37,6 +37,7 @@ const invoice = `{"INVOICE_ID":"R-1","COMPANY_ID":"C1","ISSUED_ON":"2026-11-07",
 // canonical format with /TRBASE/IDENTITY, a result that does not fit and
 // a template from an asset repository.
 func TestTransform(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -114,6 +115,7 @@ func text(t *testing.T, s string) string {
 // TestTransformChecks rejects code with an unknown parameter and an
 // upgrade that removes a transformation that code uses.
 func TestTransformChecks(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -146,6 +148,7 @@ func TestTransformChecks(t *testing.T) {
 // TestJSON writes structures and arrays with null, "" and DEC as JSON with
 // /TRBASE/JSON and reads them back.
 func TestJSON(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

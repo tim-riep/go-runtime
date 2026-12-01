@@ -263,6 +263,7 @@ func result(t *testing.T, out string) map[string][]map[string]any {
 // instances, checks mandatory fields and ETags, fills administrative
 // fields and keeps the buffer apart from the default session.
 func TestEntityStatements(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -401,6 +402,7 @@ func TestEntityStatements(t *testing.T) {
 // TestEntityStatementRules rejects entity statements that the definition
 // of the business object does not allow.
 func TestEntityStatementRules(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -638,6 +640,7 @@ end
 // trigger other determinations but not themselves, and fails the save
 // for instances a validation rejects while the buffer stays.
 func TestDeterminations(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -828,6 +831,7 @@ end
 // TestActions runs instance actions with parameter and result self or a
 // structure, and static actions, with failures of single instances.
 func TestActions(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -888,6 +892,7 @@ const orderClerk = `{ "name": "/TRBO/CLERK", "texts": { "en": { "label": "Clerk"
 // creations, changes before and after, dependent instances through the
 // root, actions, the filter of read and the last failed check.
 func TestEntityAuthorizations(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -1017,6 +1022,7 @@ func TestEntityAuthorizations(t *testing.T) {
 // TestTableBecomesEntity upgrades a package whose code writes a table
 // that becomes an entity: the upgrade fails and names every place.
 func TestTableBecomesEntity(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -1049,6 +1055,7 @@ func TestTableBecomesEntity(t *testing.T) {
 // TestBusinessObjectDescription describes a business object with its
 // entities as a tree and the places of code that work on it.
 func TestBusinessObjectDescription(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

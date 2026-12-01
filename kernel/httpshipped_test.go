@@ -31,6 +31,7 @@ import (
 // TestShippedHandlers runs the ping and asset handlers of TRBASE and the
 // company handlers of TRDEMOFIN.
 func TestShippedHandlers(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

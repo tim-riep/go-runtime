@@ -74,6 +74,7 @@ const countryFilter = `"use": "single", "filters": [{ "name": "COUNTRY", "dataEl
 // TestExtensionPointRepository installs an extension point and
 // implementations and reads them back from the repository.
 func TestExtensionPointRepository(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -139,6 +140,7 @@ func TestExtensionPointRepository(t *testing.T) {
 // single extension point for the same filter values, naming both and the
 // values.
 func TestImplementationOverlapOnInstall(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -171,6 +173,7 @@ func TestImplementationOverlapOnInstall(t *testing.T) {
 // TestExtensionPointUpgradeRules applies the rules for upgrades of an
 // extension point.
 func TestExtensionPointUpgradeRules(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

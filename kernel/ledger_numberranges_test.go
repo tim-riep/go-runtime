@@ -26,6 +26,7 @@ import (
 // through the node /trfin/number-ranges: admin has /TRFIN/CONFIGURATION,
 // dora and clara may not maintain number ranges.
 func TestLedgerNumberRangeNode(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := ledgerKernel(t, k)
 		if err := k.ActivateHTTPService(context.Background(), "/trfin"); err != nil {

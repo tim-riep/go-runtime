@@ -45,6 +45,7 @@ func xlsxFile(t *testing.T, name string) []byte {
 // cell by cell, reports type mismatches with cell and stored value, and
 // rejects encrypted workbooks and bombs.
 func TestWorkbooks(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

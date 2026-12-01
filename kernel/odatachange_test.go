@@ -57,6 +57,7 @@ func with(user func(*http.Request), headers ...string) func(*http.Request) {
 }
 
 func TestODataChange(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		c := itemsKernel(t, k)
 		eva, nina := basicAuth("eva", "secret"), basicAuth("nina", "secret")

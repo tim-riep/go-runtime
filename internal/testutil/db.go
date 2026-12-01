@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver
@@ -55,17 +56,12 @@ func postgresSchema(t testing.TB, dsn string) Database {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	schema := fmt.Sprintf("rt_test_%x", b)
-	admin, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	admin := adminDB(t, dsn)
 	if _, err := admin.Exec(`CREATE SCHEMA "` + schema + `"`); err != nil {
-		admin.Close()
 		t.Fatalf("creating test schema: %v", err)
 	}
 	t.Cleanup(func() {
 		_, _ = admin.Exec(`DROP SCHEMA "` + schema + `" CASCADE`)
-		admin.Close()
 	})
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -79,6 +75,30 @@ func postgresSchema(t testing.TB, dsn string) Database {
 		t.Fatalf("%s must be a postgres:// URL", PostgresEnv)
 	}
 	return Database{Name: "postgres", DSN: s}
+}
+
+// adminDBs are the connection pools that create and drop the test schemas,
+// one per connection string. Tests share them, and they stay open until
+// the test binary ends.
+var (
+	adminDBs   = map[string]*sql.DB{}
+	adminDBsMu sync.Mutex
+)
+
+func adminDB(t testing.TB, dsn string) *sql.DB {
+	t.Helper()
+	adminDBsMu.Lock()
+	defer adminDBsMu.Unlock()
+	if db, ok := adminDBs[dsn]; ok {
+		return db
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxIdleConns(2)
+	adminDBs[dsn] = db
+	return db
 }
 
 // Another returns a second empty database of the dialect of db.

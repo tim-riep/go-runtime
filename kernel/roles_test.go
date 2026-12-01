@@ -105,6 +105,7 @@ func regionInChecks(t *testing.T, dir string) {
 // TestRoleLifecycle installs package roles, maintains local roles and
 // follows changes of authorization objects.
 func TestRoleLifecycle(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

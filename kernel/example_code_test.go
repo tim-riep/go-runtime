@@ -33,6 +33,7 @@ import (
 // in a session of its own, and implements the extension point of TRDEMOFIN
 // that checks new companies once it is installed.
 func TestExampleCode(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

@@ -31,6 +31,7 @@ import (
 // the root or in a top-level directory, and rejects archives beyond the
 // limits.
 func TestInstallZip(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

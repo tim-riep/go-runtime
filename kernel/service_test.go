@@ -41,6 +41,7 @@ func installCompanies(t *testing.T, k *kernel.Kernel) *plan.Plan {
 }
 
 func TestServiceLifecycle(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		p := installCompanies(t, k)

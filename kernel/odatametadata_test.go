@@ -42,6 +42,7 @@ func odataPackage(t *testing.T) *model.Package {
 // TestODataMetadataGolden compares the metadata of the services of TRDEMOFIN
 // and TRODATA in both formats and languages with golden files.
 func TestODataMetadataGolden(t *testing.T) {
+	t.Parallel()
 	db := testutil.Databases(t)[0]
 	k, err := kernel.Open(context.Background(), db.DSN)
 	if err != nil {
@@ -74,6 +75,7 @@ func TestODataMetadataGolden(t *testing.T) {
 }
 
 func TestODataMetadataOverHTTP(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		c := odataKernel(t, k)

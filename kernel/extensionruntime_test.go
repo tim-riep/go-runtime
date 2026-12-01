@@ -176,6 +176,7 @@ func stepImplFiles(version string) map[string]string {
 // calls, an exception that ends the chain, the fallback class and the
 // errors without implementation.
 func TestExtensionPointRuntime(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -217,6 +218,7 @@ func TestExtensionPointRuntime(t *testing.T) {
 // them: written in the implementing method when the code is compiled,
 // elsewhere when it runs. Sessions of their own are not affected.
 func TestExtensionPointCommit(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

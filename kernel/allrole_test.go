@@ -36,6 +36,7 @@ const allRole = model.AllAuthorizationsRole
 // role of the kernel with texts in the languages set up, which nothing can
 // change.
 func TestAllAuthorizationsRoleDefined(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if _, err := k.Init(ctx, kernel.Options{}); err != nil {
@@ -132,6 +133,7 @@ func recordAudit(t *testing.T) func() []string {
 // database: the kernel restores it when it starts and after operations,
 // keeps its assignments and records it.
 func TestAllAuthorizationsRoleRestored(t *testing.T) {
+	// Not parallel: replaces the default logger.
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
 			ctx := context.Background()
@@ -231,7 +233,8 @@ func TestAllAuthorizationsRoleRestored(t *testing.T) {
 // role: removing its assignment, locking it or taking its tenant needs a
 // confirmation; with another holder it does not.
 func TestAllAuthorizationsHolders(t *testing.T) {
-	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+	// Not parallel: replaces the default logger.
+	forEachDBInTurn(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		audits := recordAudit(t)
 		withRoleKernel(t, k)
@@ -325,6 +328,7 @@ func TestAllAuthorizationsHolders(t *testing.T) {
 // TestAllAuthorizationsLater grants objects and activities that come
 // after the assignment.
 func TestAllAuthorizationsLater(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

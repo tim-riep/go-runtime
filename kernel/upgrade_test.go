@@ -127,6 +127,7 @@ func withData(t *testing.T, k *kernel.Kernel) {
 }
 
 func TestUpgradeKeepsData(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k)
@@ -172,6 +173,7 @@ func TestUpgradeKeepsData(t *testing.T) {
 }
 
 func TestUpgradeDestructive(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k)
@@ -219,6 +221,7 @@ func TestUpgradeDestructive(t *testing.T) {
 }
 
 func TestShorteningFailsOnExistingData(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k)
@@ -241,6 +244,7 @@ func TestShorteningFailsOnExistingData(t *testing.T) {
 }
 
 func TestUpgradeCannotBreakDependents(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		withData(t, k)
 		fin := testutil.Example(t, "TRDEMOFIN")
@@ -275,6 +279,7 @@ func TestUpgradeCannotBreakDependents(t *testing.T) {
 }
 
 func TestUpgradeChecks(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k)
@@ -298,6 +303,7 @@ func TestUpgradeChecks(t *testing.T) {
 }
 
 func TestUninstall(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k)

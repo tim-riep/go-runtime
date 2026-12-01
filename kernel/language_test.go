@@ -28,6 +28,7 @@ import (
 )
 
 func TestLanguages(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if _, err := k.Init(ctx, kernel.Options{}); err != nil {
@@ -69,6 +70,7 @@ func TestLanguages(t *testing.T) {
 }
 
 func TestLanguageMissingForPackage(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if _, err := k.Init(ctx, kernel.Options{}); err != nil {
@@ -86,6 +88,7 @@ func TestLanguageMissingForPackage(t *testing.T) {
 }
 
 func TestLanguageRemoveWithTexts(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -124,8 +127,10 @@ func TestLanguageRemoveWithTexts(t *testing.T) {
 // TestKernelTexts writes the German labels of the data element ACTIVITY of
 // the kernel only when German is set up, also on a migration.
 func TestKernelTexts(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			kernelTexts(t, db.DSN)
 		})
 	}

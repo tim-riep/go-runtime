@@ -76,6 +76,7 @@ func runLate(k *kernel.Kernel, user, method string, args ...string) (string, err
 }
 
 func TestLateNumbering(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		lateKernel(t, k)
 		got, err := runLate(k, "clara", "CREATE", `"1000"`, "2026", `["one", "two"]`, `["1.50", "2.25"]`)
@@ -128,6 +129,7 @@ func TestLateNumbering(t *testing.T) {
 }
 
 func TestLateNumberingOverOData(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		lateKernel(t, k)
 		ctx := context.Background()
@@ -166,6 +168,7 @@ func TestLateNumberingOverOData(t *testing.T) {
 }
 
 func TestMaintainedBySaveRules(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		lateKernel(t, k)
 		fsys := fstest.MapFS{

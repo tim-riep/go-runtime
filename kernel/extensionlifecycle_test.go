@@ -44,6 +44,7 @@ func compiled(p *plan.Plan, id string) bool {
 // implementation without compiling the package of the extension point
 // again; the next execution sees the change.
 func TestImplementationWithoutRecompiling(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -72,6 +73,7 @@ func TestImplementationWithoutRecompiling(t *testing.T) {
 // a new method rejects the upgrade, one that extends the open base class
 // of the defining package takes the new method from it.
 func TestInterfaceChange(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -110,6 +112,7 @@ func TestInterfaceChange(t *testing.T) {
 // generation an execution started with, also when another one is
 // installed meanwhile; the next execution sees it.
 func TestGenerationOfRunningExecution(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

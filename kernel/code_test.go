@@ -47,6 +47,7 @@ func generation(t *testing.T, k *kernel.Kernel) int64 {
 }
 
 func TestCompileOnInstall(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -117,8 +118,10 @@ func TestCompileOnInstall(t *testing.T) {
 // TestRecompileOnFormatChange compiles all code again when the stored code
 // has another bytecode format.
 func TestRecompileOnFormatChange(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k, err := kernel.Open(ctx, db.DSN)
 			if err != nil {

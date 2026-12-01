@@ -160,7 +160,8 @@ func (w *lockedWriter) Write(p []byte) (int, error) {
 }
 
 func TestODataMetadataExtensions(t *testing.T) {
-	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+	// Not parallel: replaces the default logger.
+	forEachDBInTurn(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		c := odataKernel(t, k)
 		if _, err := k.Install(ctx, []*model.Package{odataPackage(t)}, kernel.Options{}); err != nil {

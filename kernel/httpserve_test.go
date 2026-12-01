@@ -110,6 +110,7 @@ func httpKernel(t *testing.T, k *kernel.Kernel) client {
 // TestHTTPHandlers runs requests through handler chains with
 // authentication, tenants, languages, commit and rollback.
 func TestHTTPHandlers(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		c := httpKernel(t, k)
@@ -183,6 +184,7 @@ func TestHTTPHandlers(t *testing.T) {
 // TestHandlerReferences rejects service nodes whose handler classes are
 // missing or unusable, and upgrades that remove a used handler class.
 func TestHandlerReferences(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -238,6 +240,7 @@ func TestHandlerReferences(t *testing.T) {
 // the additional check of a node, which its subtree inherits and null
 // leaves out; anonymous nodes are not checked.
 func TestNodeChecks(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		c := httpKernel(t, k)

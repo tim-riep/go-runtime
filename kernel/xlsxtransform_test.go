@@ -98,6 +98,7 @@ func headings(t *testing.T, data []byte) []string {
 // TestXLSXTransform writes arrays as sheets and reads them back in both
 // date systems with headings by label in two languages and by name.
 func TestXLSXTransform(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		installXLSX(t, k)
 		want := normalized(t, items)
@@ -178,6 +179,7 @@ func jsNum(f float64) string { b, _ := json.Marshal(f); return string(b) + ".0" 
 // and language below a title, columns in another order, unknown and
 // ambiguous columns, defaults for missing columns and empty rows.
 func TestXLSXHeadings(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		installXLSX(t, k)
 		data := sheetOf(t,
@@ -214,6 +216,7 @@ func TestXLSXHeadings(t *testing.T) {
 // TestXLSXViolations reports all values that do not fit together, with
 // row, column, heading, component and the stored value.
 func TestXLSXViolations(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		installXLSX(t, k)
 		violations := func(data string, max int) []string {

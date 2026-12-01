@@ -53,6 +53,7 @@ func assetKinds(p *plan.Plan) []string {
 }
 
 func TestAssetStorage(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -109,6 +110,7 @@ func TestAssetStorage(t *testing.T) {
 }
 
 func TestAssetUpgrade(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -164,6 +166,7 @@ func TestAssetUpgrade(t *testing.T) {
 }
 
 func TestMigrateFromVersion2(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		k.SetTargetVersion(2)

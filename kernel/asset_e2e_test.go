@@ -35,6 +35,7 @@ import (
 // TRDEMOFIN, reads assets in several ways, upgrades TRDEMOFIN and removes all
 // packages again.
 func TestAssetLifecycle(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

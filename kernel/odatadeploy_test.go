@@ -84,6 +84,7 @@ func odataError(t *testing.T, a answer) string {
 }
 
 func TestODataDeployment(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		c := odataKernel(t, k)
@@ -204,6 +205,7 @@ func TestODataDeployment(t *testing.T) {
 // TestODataNodeAfterMigration checks that a migration of an older
 // database adds the node of OData, active.
 func TestODataNodeAfterMigration(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		k.MigrateKeepingKernelPackages(19)

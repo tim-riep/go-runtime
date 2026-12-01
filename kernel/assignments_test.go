@@ -72,6 +72,7 @@ func assign(t *testing.T, k *kernel.Kernel, user, role, tenant string, from, to 
 // TestRoleAssignments assigns roles in tenants and removes them with
 // roles, packages, tenants of users and tenants.
 func TestRoleAssignments(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withRoleKernel(t, k)

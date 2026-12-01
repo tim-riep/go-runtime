@@ -31,6 +31,7 @@ import (
 // rejects it, and packages that claim to be kernel packages, from
 // directories.
 func TestKernelPackagesFromBinaryOnly(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		p, err := k.Init(ctx, kernel.Options{})
@@ -67,8 +68,10 @@ func TestKernelPackagesFromBinaryOnly(t *testing.T) {
 // it upgrades TRBASE and compiles the packages that require it again. A
 // kernel whose TRBASE breaks an installed package does not open.
 func TestKernelPackageUpgradeOnOpen(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k, err := kernel.Open(ctx, db.DSN)
 			if err != nil {

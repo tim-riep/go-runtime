@@ -65,6 +65,7 @@ func (e ledgerEnv) openAt(ledger, date string) string {
 }
 
 func TestLedgerClearingChecks(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		inv := e.post("anna", posting("1000", "DR", "2026-03-01", "", cust("0000000001", "D", "100.00"), acc("400000", "C", "100.00")))
@@ -116,6 +117,7 @@ func TestLedgerClearingChecks(t *testing.T) {
 }
 
 func TestLedgerClearingWithoutPosting(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		inv := e.post("anna", posting("1000", "DR", "2026-03-01", "", cust("0000000001", "D", "100.00"), acc("400000", "C", "100.00")))
@@ -179,6 +181,7 @@ func TestLedgerClearingWithoutPosting(t *testing.T) {
 }
 
 func TestLedgerClearingWithPosting(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		balance := func(ledger, want string) {
@@ -256,6 +259,7 @@ func TestLedgerClearingWithPosting(t *testing.T) {
 }
 
 func TestLedgerClearingOData(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		e.send("GET", finEntries+"$metadata", "dora", "", 200, `Name="CLEAR"`, `Name="RESET_CLEARING"`, "TRFIN_OPEN_ITEM_KEY")
@@ -280,6 +284,7 @@ func TestLedgerClearingOData(t *testing.T) {
 }
 
 func TestLedgerParallelClearing(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		if !strings.HasSuffix(t.Name(), "postgres") {
 			t.Skip("SQLite has one writer")

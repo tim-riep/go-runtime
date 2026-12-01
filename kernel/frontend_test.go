@@ -61,6 +61,7 @@ func demoWith(t *testing.T, changes map[string]string) *model.Package {
 }
 
 func TestFrontendInstall(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -85,6 +86,7 @@ func TestFrontendInstall(t *testing.T) {
 }
 
 func TestFrontendObjectRules(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, file, doc, want string
 	}{
@@ -105,6 +107,7 @@ func TestFrontendObjectRules(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 				initialized(t, k)
 				pkgs := frontendPackages(t)
@@ -147,6 +150,7 @@ func frontendServer(t *testing.T, k *kernel.Kernel) client {
 const configRoot = "/rt/odata/trfrontend/configuration_service/"
 
 func TestFrontendLocalConfiguration(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		c := frontendServer(t, k)
 		adam := basicAuth("adam", "secret")
@@ -249,6 +253,7 @@ func annotation(t *testing.T, doc []byte, target, term string) any {
 }
 
 func TestFrontendMetadata(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -391,6 +396,7 @@ func readHome(t *testing.T, c client, user func(*http.Request), lang string) hom
 }
 
 func TestFrontendStartPage(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		c := homeKernel(t, k)
 		clara, nora := basicAuth("clara", "secret"), basicAuth("nora", "secret")
@@ -470,6 +476,7 @@ func TestFrontendStartPage(t *testing.T) {
 }
 
 func TestFrontendShell(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		c := homeKernel(t, k)
 		// The page of the shell needs no sign-in, at the node and as index.html.
@@ -506,6 +513,7 @@ func TestFrontendShell(t *testing.T) {
 }
 
 func TestFrontendRolesAPI(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		c := frontendServer(t, k)
 		ctx := context.Background()
@@ -595,6 +603,7 @@ func TestFrontendRolesAPI(t *testing.T) {
 }
 
 func TestFrontendExamples(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

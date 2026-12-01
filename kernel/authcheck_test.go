@@ -73,8 +73,10 @@ func openCheckKernel(tb testing.TB, dsn string) *kernel.Kernel {
 // /RT/NOT_AUTHORIZED with its object and values, the text in the language
 // of the execution and the hint without a user.
 func TestAuthorize(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			k := openCheckKernel(t, db.DSN)
 			const N = "/TRTEST/NATIVES"
 			anna := kernel.ExecOptions{Tenant: "ACME", User: model.Some("anna")}
@@ -110,8 +112,10 @@ func TestAuthorize(t *testing.T) {
 // success, /RT/NOT_AUTHORIZED unhandled and caught, and the result of
 // authorized with and without a user.
 func TestCheckStatements(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			k := openCheckKernel(t, db.DSN)
 			const C = "/TRAUTH/CHECKS"
 			anna := kernel.ExecOptions{Tenant: "ACME", User: model.Some("anna")}

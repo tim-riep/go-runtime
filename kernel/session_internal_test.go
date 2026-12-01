@@ -23,6 +23,7 @@ import (
 // TestAfterCommit checks the functions that run after the next commit of
 // a session and are discarded by rollback.
 func TestAfterCommit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, err := Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "rt.db"))
 	if err != nil {
@@ -66,6 +67,7 @@ func TestAfterCommit(t *testing.T) {
 // text of FETCH, whose result columns the driver keeps per connection
 // across executions, and that a session names its cursors apart.
 func TestCursorName(t *testing.T) {
+	t.Parallel()
 	a, b := `SELECT "A" FROM "T"`, `SELECT "A", "B" FROM "U"`
 	if cursorName(1, a) == cursorName(1, b) {
 		t.Errorf("queries with other columns share %s", cursorName(1, a))

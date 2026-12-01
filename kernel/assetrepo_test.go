@@ -45,6 +45,7 @@ func assetPackage(t *testing.T, id string) *model.Package {
 func withAssetKernel(t *testing.T, fn func(t *testing.T, k *kernel.Kernel)) {
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			pkgs, err := kernelpkg.Packages()
 			if err != nil {
@@ -94,6 +95,7 @@ func assetInfo(t *testing.T, s string) map[string]any {
 
 // TestAssetRepositoryClass runs all methods of /TRBASE/ASSET_REPOSITORY.
 func TestAssetRepositoryClass(t *testing.T) {
+	t.Parallel()
 	withAssetKernel(t, func(t *testing.T, k *kernel.Kernel) {
 		lib := []string{`"TRARLIB"`, `"docs"`}
 		with := func(path string) []string { return append(lib, path) }
@@ -225,6 +227,7 @@ func TestAssetRepositoryClass(t *testing.T) {
 // required packages, and any package for kernel packages, whose code
 // keeps the rights of the package that calls it.
 func TestAssetRepositoryAccess(t *testing.T) {
+	t.Parallel()
 	withAssetKernel(t, func(t *testing.T, k *kernel.Kernel) {
 		run := func(method string, args ...string) string { return runIn(t, k, "en", method, args...) }
 		if got := run("TEXT", `"TRAREPO"`, `"own"`, `"own.txt"`); got != `"own"` {
@@ -263,6 +266,7 @@ func TestAssetRepositoryAccess(t *testing.T) {
 // small contents across executions by hash; an upgrade with new content
 // gives the new content.
 func TestAssetRepositoryCache(t *testing.T) {
+	t.Parallel()
 	withAssetKernel(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		before := k.ContentReads()
@@ -293,8 +297,10 @@ func TestAssetRepositoryCache(t *testing.T) {
 // /TRBASE/ASSETS of an older TRBASE: the kernel without it does not open,
 // and the error names the package.
 func TestAssetsClassRemoved(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			old := testutil.Example(t, "TRBASE")
 			old.Manifest.Version = "1.0.0"
@@ -326,6 +332,7 @@ func TestAssetsClassRemoved(t *testing.T) {
 // code compiles: the repository must exist and be readable, it is
 // recorded as used, and an upgrade that removes it is rejected.
 func TestAssetRepositoryLiterals(t *testing.T) {
+	t.Parallel()
 	withAssetKernel(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		uses, err := k.CodeUses(ctx, "TRARLIB")
@@ -366,6 +373,7 @@ func TestAssetRepositoryLiterals(t *testing.T) {
 // TestSendAsset streams an asset that is too large to load into the
 // memory of an execution, with the headers of the asset handler.
 func TestSendAsset(t *testing.T) {
+	t.Parallel()
 	withAssetKernel(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if err := k.ActivateHTTPService(ctx, "/trarepo"); err != nil {

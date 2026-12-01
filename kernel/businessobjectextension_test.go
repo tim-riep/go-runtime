@@ -85,6 +85,7 @@ func extensionFiles(t *testing.T, version, extension, members string, more map[s
 // back and applies the rules for upgrades of the extension and of the
 // business object it extends.
 func TestBusinessObjectExtensionRepository(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -143,6 +144,7 @@ func TestBusinessObjectExtensionRepository(t *testing.T) {
 // extension, what it changes in local mode and who may use what the
 // extension adds.
 func TestBusinessObjectExtensionCompiler(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -373,6 +375,7 @@ end
 // with the authorization of the entity or an authorization object of the
 // extending package, and dependent entities that go with their parent.
 func TestBusinessObjectExtensionRuntime(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -495,6 +498,7 @@ func compiledPackages(p *plan.Plan) []string {
 // stays, with confirmation when the tables of its entities hold rows, and
 // with a field that becomes mandatory for the instances saved after.
 func TestBusinessObjectExtensionLifecycle(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

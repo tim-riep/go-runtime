@@ -229,6 +229,7 @@ func (e ledgerEnv) check(user, p string, wants ...string) {
 }
 
 func TestLedgerPostingChecks(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		ok := []item{acc("100000", "D", "100.00"), acc("400000", "C", "100.00")}
@@ -323,6 +324,7 @@ func TestLedgerPostingChecks(t *testing.T) {
 }
 
 func TestLedgerPostingNumbers(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		sa := func(company, account string) string {
@@ -368,6 +370,7 @@ func TestLedgerPostingNumbers(t *testing.T) {
 }
 
 func TestLedgerPostingLedgers(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		items := []item{acc("100000", "D", "100.00"), acc("400000", "C", "100.00")}
@@ -420,6 +423,7 @@ func TestLedgerPostingLedgers(t *testing.T) {
 }
 
 func TestLedgerImmutability(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		no := e.post("anna", posting("1000", "SA", "2026-03-01", `"HEADER_TEXT":"first"`, acc("100000", "D", "100.00"), acc("400000", "C", "100.00")))
@@ -448,6 +452,7 @@ func TestLedgerImmutability(t *testing.T) {
 }
 
 func TestLedgerReversal(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		no := e.post("anna", posting("1000", "DR", "2026-03-10", `"REFERENCE":"INV-1"`, cust("0000000001", "D", "100.00"), acc("400000", "C", "100.00")))
@@ -492,6 +497,7 @@ func TestLedgerReversal(t *testing.T) {
 }
 
 func TestLedgerReclassification(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		balance := func(ledger, role, want string) {
@@ -571,6 +577,7 @@ func TestLedgerReclassification(t *testing.T) {
 }
 
 func TestLedgerParallelPostings(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		if !strings.HasSuffix(t.Name(), "postgres") {
 			t.Skip("SQLite has one writer")
@@ -605,6 +612,7 @@ func TestLedgerParallelPostings(t *testing.T) {
 }
 
 func TestLedgerPostingAuthorizations(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		sa := e.post("carl", posting("1000", "SA", "2026-03-01", `"LEDGER":"0L"`, acc("100000", "D", "1.00"), acc("400000", "C", "1.00")))
@@ -644,6 +652,7 @@ func TestLedgerPostingAuthorizations(t *testing.T) {
 }
 
 func TestLedgerPostingOData(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := postingKernel(t, k)
 		e.send("GET", finEntries+"$metadata", "dora", "", 200, "TRFIN_JOURNAL_ENTRIES", "TRFIN_LEDGER_ENTRIES", "LedgerEntries", `Name="POST"`, `Name="CHECK"`, `Name="REVERSE"`)

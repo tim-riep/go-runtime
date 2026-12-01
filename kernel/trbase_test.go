@@ -37,6 +37,7 @@ func trusePackage(t *testing.T) string {
 // TestTRBASENatives calls the methods executed by kernel of TRBASE from a
 // package that requires it.
 func TestTRBASENatives(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

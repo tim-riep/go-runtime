@@ -53,6 +53,7 @@ func runJSON(t *testing.T, k *kernel.Kernel, class, method string) string {
 // exceptions, tables, extension fields and includes of a required package
 // against the code stored in the repository.
 func TestCodeAcrossPackages(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

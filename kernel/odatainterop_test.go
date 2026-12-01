@@ -29,6 +29,7 @@ import (
 // TestODataMetadataSchema checks the metadata documents in JSON and the
 // vocabulary of the kernel against the JSON Schema of CSDL 4.01 of OASIS.
 func TestODataMetadataSchema(t *testing.T) {
+	t.Parallel()
 	root := testutil.ModuleRoot(t)
 	data, err := os.ReadFile(filepath.Join(root, "testdata", "odata", "oasis", "csdl.schema.json"))
 	if err != nil {

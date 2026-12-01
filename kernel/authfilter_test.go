@@ -147,8 +147,10 @@ func visible(t *testing.T, k *kernel.Kernel, opts kernel.ExecOptions) []int64 {
 // TestFilterMatchesCheck compares authorized in a where condition with
 // the check in memory for random roles and documents.
 func TestFilterMatchesCheck(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k := openCheckKernel(t, db.DSN)
 			r := rand.New(rand.NewPCG(7, 14))
@@ -192,8 +194,10 @@ func TestFilterMatchesCheck(t *testing.T) {
 // TestFilters runs authorized in select with limit, select count, update
 // and delete, for all authorizations, without user and with 5000 values.
 func TestFilters(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k := openCheckKernel(t, db.DSN)
 			const C = "/TRAUTH/DOC_ACCESS"

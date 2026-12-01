@@ -109,6 +109,7 @@ func installObjects(t *testing.T, k *kernel.Kernel, extra ...*model.Package) (*p
 }
 
 func TestObjectsInstall(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		p, err := installObjects(t, k, writePackage(t, truseFiles()))
@@ -180,6 +181,7 @@ func objectErrors(err error) string {
 }
 
 func TestObjectsRejected(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		changes map[string]string
@@ -220,6 +222,7 @@ func TestObjectsRejected(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 				files := withFiles(truseFiles(), c.changes)
 				dir := t.TempDir()
@@ -239,6 +242,7 @@ func TestObjectsRejected(t *testing.T) {
 }
 
 func TestObjectTextsInLanguageNotSetUp(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		files := withFiles(truseFiles(), map[string]string{
 			"objects/TRDEF/VIEW/NOTES.json": `{"name":"/TRUSE/NOTES","content":{"ENTITY":"/TRDEF/NOTES",
@@ -253,6 +257,7 @@ func TestObjectTextsInLanguageNotSetUp(t *testing.T) {
 }
 
 func TestObjectTypeRejected(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		changes map[string]string
@@ -275,6 +280,7 @@ func TestObjectTypeRejected(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 				initialized(t, k)
 				_, err := k.Install(context.Background(), []*model.Package{writePackage(t, withFiles(trdefFiles, c.changes))}, kernel.Options{})
@@ -287,6 +293,7 @@ func TestObjectTypeRejected(t *testing.T) {
 }
 
 func TestObjectUpgradeProtection(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if _, err := installObjects(t, k, writePackage(t, truseFiles())); err != nil {
@@ -342,6 +349,7 @@ func TestObjectUpgradeProtection(t *testing.T) {
 }
 
 func TestObjectsUninstallAndLanguage(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if _, err := installObjects(t, k, writePackage(t, truseFiles())); err != nil {
@@ -474,6 +482,7 @@ end
 }
 
 func TestObjectBehavior(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -527,6 +536,7 @@ func TestObjectBehavior(t *testing.T) {
 }
 
 func TestObjectsRead(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if _, err := installObjects(t, k, writePackage(t, truseCode(truseFiles()))); err != nil {
@@ -569,6 +579,7 @@ func TestObjectsRead(t *testing.T) {
 }
 
 func TestObjectEntitySet(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if _, err := installObjects(t, k, writePackage(t, truseFiles())); err != nil {

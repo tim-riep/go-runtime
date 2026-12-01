@@ -31,6 +31,7 @@ import (
 // TestMigrateFromVersion1 creates a database with the first kernel
 // version, installs packages and adds data, then migrates it.
 func TestMigrateFromVersion1(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		k.SetTargetVersion(1)
@@ -96,6 +97,7 @@ func TestMigrateFromVersion1(t *testing.T) {
 // TestMigrateFromVersion4 migrates a database of the kernel version before
 // structures and installs packages with structures and includes afterwards.
 func TestMigrateFromVersion4(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		k.SetTargetVersion(4)
@@ -126,6 +128,7 @@ func TestMigrateFromVersion4(t *testing.T) {
 // that compare by the default collation of a PostgreSQL database the byte
 // order when the kernel migrates to version 14.
 func TestMigrateByteOrder(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		k.SetTargetVersion(13)
@@ -161,6 +164,7 @@ func TestMigrateByteOrder(t *testing.T) {
 // packages from version 14: the migration compiles all packages again, so
 // that every native method is declared and the code runs.
 func TestMigrateKeepsCode(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		k.SetTargetVersion(14)

@@ -33,6 +33,7 @@ import (
 // with, the next request gets the new code, and the activation of the
 // nodes survives the upgrade.
 func TestHTTPTokensAndUpgrade(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		h := &haltingLog{reached: make(chan struct{}), release: make(chan struct{})}

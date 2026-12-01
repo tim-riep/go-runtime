@@ -63,6 +63,7 @@ func readAsset(t *testing.T, k *kernel.Kernel, pkg model.PackageID, repo, path s
 }
 
 func TestReadAssets(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -132,6 +133,7 @@ func TestReadAssets(t *testing.T) {
 }
 
 func TestAssetStreamingAndFS(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

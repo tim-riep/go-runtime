@@ -26,6 +26,7 @@ import (
 )
 
 func TestTenants(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k) // creates ACME
@@ -88,6 +89,7 @@ func TestTenants(t *testing.T) {
 }
 
 func TestTenantReferencedBySharedTable(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k)
@@ -119,6 +121,7 @@ func TestTenantReferencedBySharedTable(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k)

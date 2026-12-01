@@ -44,6 +44,7 @@ func trbase(t *testing.T, version string, change func(*model.Structure)) *model.
 // upgrades of the address in TRBASE and the removal of TRDEMOOTTO, which
 // extends the address.
 func TestStructureExamples(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k)

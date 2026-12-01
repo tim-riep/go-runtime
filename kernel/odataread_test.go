@@ -119,6 +119,7 @@ func get(t *testing.T, c client, user func(*http.Request), path string) (collect
 func filtered(filter string) string { return itemsRoot + "Items?$filter=" + url.QueryEscape(filter) }
 
 func TestODataRead(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		c := itemsKernel(t, k)
 		eva, nina := basicAuth("eva", "secret"), basicAuth("nina", "secret")
@@ -287,6 +288,7 @@ func TestODataRead(t *testing.T) {
 // TestODataCount counts entities in code with the authorizations of the
 // user.
 func TestODataCount(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		itemsKernel(t, k)

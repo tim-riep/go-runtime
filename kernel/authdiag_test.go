@@ -31,8 +31,10 @@ import (
 // with its place and the grants of the user, also when the execution is
 // rolled back; authorized and executions without user leave it alone.
 func TestLastFailedCheck(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k := openCheckKernel(t, db.DSN)
 			anna := kernel.ExecOptions{Tenant: "ACME", User: model.Some("anna")}
@@ -71,8 +73,10 @@ func TestLastFailedCheck(t *testing.T) {
 // TestTrace records the checks of a user with their result, the filters
 // with condition and rows, up to the maximum, and nothing after stop.
 func TestTrace(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k := openCheckKernel(t, db.DSN)
 			anna := kernel.ExecOptions{Tenant: "ACME", User: model.Some("anna")}
@@ -134,8 +138,10 @@ func TestTrace(t *testing.T) {
 // authorizations with /TRBASE/TEST_AUTHORIZATIONS; outside of rt test the
 // methods fail.
 func TestTestAuthorizations(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			k := openCheckKernel(t, db.DSN)
 			results, err := k.Test(context.Background(), "TRAUTH", nil, kernel.ExecOptions{})
 			if err != nil || len(results) != 3 {

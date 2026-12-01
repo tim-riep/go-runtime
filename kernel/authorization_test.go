@@ -44,6 +44,7 @@ func authPackage(t *testing.T, version, fields, activities string) *model.Packag
 // TestAuthorizationObjectLifecycle installs authorization objects, reads
 // them back and applies the rules for upgrades.
 func TestAuthorizationObjectLifecycle(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -115,6 +116,7 @@ func TestAuthorizationObjectLifecycle(t *testing.T) {
 // whose domain becomes a type that a field of another package's
 // authorization object cannot have.
 func TestAuthorizationTypeOfOtherPackage(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

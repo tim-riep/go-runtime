@@ -30,7 +30,8 @@ import (
 
 // withTestKernel runs fn on every database with a kernel that has the
 // test kernel package TRTEST and its natives, initialized and with the
-// tenant ACME.
+// tenant ACME. The databases come one after another: TestEffects uses
+// the global state of nativetest.
 func withTestKernel(t *testing.T, fn func(t *testing.T, k *kernel.Kernel)) {
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
@@ -61,6 +62,7 @@ func withTestKernel(t *testing.T, fn func(t *testing.T, k *kernel.Kernel)) {
 // TestEffects runs effects of native methods after the commit of their
 // session, drops them on rollback and records failures for a retry.
 func TestEffects(t *testing.T) {
+	// Not parallel: uses the global state of nativetest (Failing, Recorded).
 	withTestKernel(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		const N = "/TRTEST/NATIVES"

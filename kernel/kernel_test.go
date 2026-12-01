@@ -30,10 +30,25 @@ import (
 	"github.com/tim-riep/go-runtime/rterr"
 )
 
-// forEachDB runs fn against a fresh database of every available dialect.
+// forEachDB runs fn against a fresh database of every available dialect,
+// in parallel with other parallel tests.
 func forEachDB(t *testing.T, fn func(t *testing.T, k *kernel.Kernel)) {
+	eachDB(t, true, fn)
+}
+
+// forEachDBInTurn runs fn against a fresh database of every available
+// dialect, one after another, for tests that are not parallel because they
+// change global state such as the default logger.
+func forEachDBInTurn(t *testing.T, fn func(t *testing.T, k *kernel.Kernel)) {
+	eachDB(t, false, fn)
+}
+
+func eachDB(t *testing.T, parallel bool, fn func(t *testing.T, k *kernel.Kernel)) {
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			if parallel {
+				t.Parallel()
+			}
 			k, err := kernel.Open(context.Background(), db.DSN)
 			if err != nil {
 				t.Fatal(err)
@@ -146,6 +161,7 @@ func sameSchema(t *testing.T, k *kernel.Kernel, want *model.Schema) {
 }
 
 func TestInit(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if _, err := k.Install(ctx, examples(t), kernel.Options{}); !errors.Is(err, rterr.ErrNotInitialized) {
@@ -168,6 +184,7 @@ func TestInit(t *testing.T) {
 }
 
 func TestInstall(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -198,6 +215,7 @@ func TestInstall(t *testing.T) {
 }
 
 func TestInstallMissingDependency(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		initialized(t, k)
 		_, err := k.Install(context.Background(), []*model.Package{testutil.Example(t, "TRDEMOOTTO")}, kernel.Options{})
@@ -209,6 +227,7 @@ func TestInstallMissingDependency(t *testing.T) {
 }
 
 func TestFailedInstallRollsBack(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

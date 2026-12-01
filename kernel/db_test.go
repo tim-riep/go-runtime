@@ -87,6 +87,7 @@ func exceptionClass(err error) string {
 // TestDatabaseStatements runs select, insert, update and delete of code
 // on both databases.
 func TestDatabaseStatements(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		dbKernel(t, k)
 		const S = "/TRDB/STORE"
@@ -162,6 +163,7 @@ func TestDatabaseStatements(t *testing.T) {
 // TestTransactions checks commit and rollback in code and at the end of
 // an execution.
 func TestTransactions(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		dbKernel(t, k)
 		const S = "/TRDB/STORE"
@@ -192,6 +194,7 @@ func TestTransactions(t *testing.T) {
 
 // TestSessions checks several sessions of one execution.
 func TestSessions(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		dbKernel(t, k)
 		const S, X = "/TRDB/SESSIONS", "/TRDB/STORE"
@@ -263,6 +266,7 @@ func TestSessions(t *testing.T) {
 // TestTestIsolation runs test methods that write rows: each runs in a
 // tenant of its own, and nothing they do stays.
 func TestTestIsolation(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		dbKernel(t, k)
 		ctx := context.Background()

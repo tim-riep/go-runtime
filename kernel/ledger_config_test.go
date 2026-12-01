@@ -209,6 +209,7 @@ func ledgerKernel(t *testing.T, k *kernel.Kernel) ledgerEnv {
 }
 
 func TestLedgerConfiguration(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := ledgerKernel(t, k)
 		e.send("POST", finConfig+"Currencies", "admin", `{"CURRENCY":"BHD","DECIMALS":3}`, 400, "a currency has 0 to 2 decimals, not 3")
@@ -281,6 +282,7 @@ func TestLedgerConfiguration(t *testing.T) {
 }
 
 func TestLedgerStatementStructure(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := ledgerKernel(t, k)
 		ranges := finConfig + "StatementNodeRanges"
@@ -323,6 +325,7 @@ func TestLedgerStatementStructure(t *testing.T) {
 }
 
 func TestLedgerMasterData(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := ledgerKernel(t, k)
 		accounts, companyAccounts, customers := finMaster+"Accounts", finMaster+"CompanyAccounts", finMaster+"Customers"
@@ -387,6 +390,7 @@ func TestLedgerMasterData(t *testing.T) {
 }
 
 func TestLedgerAuthorizations(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := ledgerKernel(t, k)
 		companyAccounts := finMaster + "CompanyAccounts"
@@ -431,6 +435,7 @@ func TestLedgerAuthorizations(t *testing.T) {
 }
 
 func TestLedgerOData(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := ledgerKernel(t, k)
 		e.send("GET", finConfig+"$metadata", "dora", "", 200, "TRFIN_COMPANIES", "TRFIN_STATEMENT_NODE_RANGES", "PostingPeriods")

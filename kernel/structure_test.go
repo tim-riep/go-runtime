@@ -91,6 +91,7 @@ func change(p *plan.Plan, kind plan.ChangeKind, object string) *plan.Change {
 }
 
 func TestStructureLifecycle(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withData(t, k)
@@ -204,6 +205,7 @@ func TestStructureLifecycle(t *testing.T) {
 // TestFixedValueNames stores the names of fixed values in code and treats
 // a changed name as a change of the domain that is not destructive.
 func TestFixedValueNames(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

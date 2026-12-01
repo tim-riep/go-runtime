@@ -28,6 +28,7 @@ import (
 // TestActorChecks checks user and role functions called on behalf of an
 // actor, and filters lists to what the actor may read.
 func TestActorChecks(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withRoleKernel(t, k)

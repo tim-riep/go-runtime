@@ -28,6 +28,7 @@ import (
 // implementations, the activation and the code that runs them, in Go and
 // through /TRBASE/REFLECTOR, and traces the selection for a user.
 func TestExtensionPointDescription(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -116,6 +117,7 @@ func TestExtensionPointDescription(t *testing.T) {
 // TestReflectedExtensionPointLiteral rejects a literal that names an
 // extension point that does not exist when the code is compiled.
 func TestReflectedExtensionPointLiteral(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

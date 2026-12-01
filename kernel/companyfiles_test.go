@@ -106,6 +106,7 @@ func companiesSheet(t *testing.T, rows ...[]string) []byte {
 // archive with an invoice and imports them again, in code as rt run does
 // and through the HTTP handlers for download and upload.
 func TestCompanyFiles(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

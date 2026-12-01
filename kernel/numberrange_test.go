@@ -105,6 +105,7 @@ func numberRangeError(err error, kind rterr.NumberRangeErrorKind) bool {
 }
 
 func TestNumberRangeMaintenance(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		numbersKernel(t, k)
@@ -188,7 +189,8 @@ func TestNumberRangeMaintenance(t *testing.T) {
 }
 
 func TestNumberRangeGivesNumbers(t *testing.T) {
-	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+	// Not parallel: replaces the default logger.
+	forEachDBInTurn(t, func(t *testing.T, k *kernel.Kernel) {
 		numbersKernel(t, k)
 		doc := func(company string, year int) string {
 			return mustNumbers(t, k, "DOCUMENT", `"`+company+`"`, fmt.Sprint(year))
@@ -259,8 +261,10 @@ func TestNumberRangeGivesNumbers(t *testing.T) {
 // TestNumberRangeBuffered reserves blocks per kernel; a new kernel on the
 // same database reserves a new block, which leaves a gap.
 func TestNumberRangeBuffered(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k, err := kernel.Open(ctx, db.DSN)
 			if err != nil {
@@ -294,6 +298,7 @@ func TestNumberRangeBuffered(t *testing.T) {
 }
 
 func TestNumberRangeAdministration(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		numbersKernel(t, k)
 		ticket := `{"RANGE_NAME":"/TRNUM/TICKET","INTERVAL_ID":"02","SUBOBJECT":null,"FISCAL_YEAR":null,"FROM_NO":"100","TO_NO":"199","CURRENT_NO":null,"EXTERNAL":false,"USED_PERCENT":null,"CHANGED_AT":null,"CHANGED_BY":null}`
@@ -336,6 +341,7 @@ func TestNumberRangeAdministration(t *testing.T) {
 // TestNumberRangeInCode checks literal objects when the code compiles and
 // keeps used objects from being removed.
 func TestNumberRangeInCode(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		numbersKernel(t, k)
@@ -413,11 +419,13 @@ func must[T any](v T, err error) T {
 // TestNumberRangeParallel gives numbers in parallel executions under
 // PostgreSQL: they wait for each other and get unique numbers without gaps.
 func TestNumberRangeParallel(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		if db.Name == "sqlite" {
 			continue
 		}
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			k, err := kernel.Open(context.Background(), db.DSN)
 			if err != nil {
 				t.Fatal(err)

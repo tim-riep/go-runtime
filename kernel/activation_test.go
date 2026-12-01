@@ -31,8 +31,10 @@ import (
 // that another kernel on the same database sees every change with its
 // next execution, without a restart.
 func TestImplementationActivation(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k, err := kernel.Open(ctx, db.DSN)
 			if err != nil {
@@ -137,6 +139,7 @@ func TestImplementationActivation(t *testing.T) {
 // implementation of a single extension point that would match the same
 // filter values as another active one, globally and in a tenant.
 func TestImplementationOverlapOnActivation(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

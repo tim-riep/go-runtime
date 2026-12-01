@@ -33,6 +33,7 @@ import (
 // TestReflector reads authorization objects and activities with their
 // texts in the languages set up.
 func TestReflector(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -93,6 +94,7 @@ func TestReflector(t *testing.T) {
 
 // TestReflectorLanguages gives texts only in the languages set up.
 func TestReflectorLanguages(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		if _, err := k.Init(ctx, kernel.Options{}); err != nil {
@@ -116,6 +118,7 @@ func reflPackage(t *testing.T) *model.Package {
 // TestReflectorInCode reads authorization objects and activities with
 // /TRBASE/REFLECTOR, with texts in the language of the execution.
 func TestReflectorInCode(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -212,6 +215,7 @@ func TestReflectorInCode(t *testing.T) {
 // the code compiles, records the use and rejects an upgrade that removes
 // the object.
 func TestReflectorLiterals(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -253,6 +257,7 @@ func TestReflectorLiterals(t *testing.T) {
 // never null: not optional in code, empty at the start and required in
 // JSON.
 func TestNotNullArrayComponent(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

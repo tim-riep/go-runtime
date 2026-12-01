@@ -90,6 +90,7 @@ func notAuthorized(err error) bool {
 }
 
 func TestEffectiveRoles(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		roleAdminKernel(t, k)
 		want := `["/TRADMIN/BUNDLE via -","/TRADMIN/EMPTY via /TRADMIN/BUNDLE","/TRADMIN/PLAIN via -","/TRADMIN/PLAIN via /TRADMIN/BUNDLE"]`
@@ -109,6 +110,7 @@ func TestEffectiveRoles(t *testing.T) {
 }
 
 func TestRoleAdministration(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		roleAdminKernel(t, k)

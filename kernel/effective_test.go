@@ -31,8 +31,10 @@ import (
 // cached result after every kind of change, also when another kernel on the
 // same database makes it.
 func TestEffectiveAuthorizations(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k, err := kernel.Open(ctx, db.DSN)
 			if err != nil {
@@ -124,6 +126,7 @@ func TestEffectiveAuthorizations(t *testing.T) {
 // TestAllAuthorizationsSignIn records every sign-in of a user with all
 // authorizations.
 func TestAllAuthorizationsSignIn(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		withRoleKernel(t, k)

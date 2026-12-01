@@ -108,6 +108,7 @@ end
 // /TRBASE/CONFIGURATION for the name and data class of the business
 // object, also for its dependent entities.
 func TestConfigurationMaintenance(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -165,6 +166,7 @@ func TestConfigurationMaintenance(t *testing.T) {
 // TestConfigurationTablesProtected rejects code that writes a table of a
 // business object of configuration directly.
 func TestConfigurationTablesProtected(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -188,6 +190,7 @@ end
 // TestNoSettingTables checks that a new database has no native tables of
 // settings, which business objects of configuration replace.
 func TestNoSettingTables(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		initialized(t, k)
 		for _, table := range []string{"/RT/SETTINGS", "/RT/SETTING_TEXTS", "/RT/SETTING_TABLES", "/RT/SETTING_EXTENSIONS"} {

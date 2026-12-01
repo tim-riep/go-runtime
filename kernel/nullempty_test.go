@@ -58,6 +58,7 @@ func nullPackage(t *testing.T) *model.Package {
 }
 
 func TestNullAndEmptyString(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -169,6 +170,7 @@ func TestNullAndEmptyString(t *testing.T) {
 // UNIQUE column: several nulls are allowed, "" only once. Packages cannot
 // declare unique constraints yet, so the table is created with SQL.
 func TestUniqueNullAndEmpty(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

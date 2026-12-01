@@ -120,6 +120,7 @@ func sections(detail map[string]any) string {
 }
 
 func TestFrontendLedgerUIMetadata(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -198,6 +199,7 @@ func TestFrontendLedgerUIMetadata(t *testing.T) {
 }
 
 func TestFrontendLedgerUIStartPage(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

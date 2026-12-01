@@ -132,6 +132,7 @@ func wantIn(t *testing.T, got string, wants ...string) {
 }
 
 func TestPartnerNumbering(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		partnerKernel(t, k)
 		got := runPartner(t, k, "admin", "CREATE", `"0001"`, `"ORGANIZATION"`, `"Acme"`, "null", `["/TRBP/GENERAL"]`)
@@ -159,6 +160,7 @@ func TestPartnerNumbering(t *testing.T) {
 }
 
 func TestPartnerCategoriesAndRoles(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		partnerKernel(t, k)
 		got := runPartner(t, k, "admin", "CREATE", `"0001"`, `"ORGANIZATION"`, `""`, "null", `[]`)
@@ -188,6 +190,7 @@ func TestPartnerCategoriesAndRoles(t *testing.T) {
 }
 
 func TestPartnerAuthorizations(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		c, as := partnerKernel(t, k)
 		// The root checks the grouping and any role, the roles their role
@@ -223,6 +226,7 @@ func TestPartnerAuthorizations(t *testing.T) {
 }
 
 func TestPartnerOverOData(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		c, as := partnerKernel(t, k)
 		a := c.do("POST", "/rt/odata/trbp/partner_service/Partners", as("admin"),

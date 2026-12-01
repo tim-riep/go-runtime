@@ -40,6 +40,7 @@ func (h *haltingLog) Log(level, text string) {
 // while an upgrade commits new code, and that the next execution uses
 // the new code.
 func TestGenerations(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

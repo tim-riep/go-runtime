@@ -159,6 +159,7 @@ type statementReport struct {
 }
 
 func TestLedgerReportBalances(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := reportsKernel(t, k)
 		e.post("anna", posting("1000", "SA", "2025-05-01", "", acc("100000", "D", "1000.00"), acc("400000", "C", "1000.00")))
@@ -242,6 +243,7 @@ func TestLedgerReportBalances(t *testing.T) {
 }
 
 func TestLedgerReportOpenItemsAndBalanceSheet(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := reportsKernel(t, k)
 		old := e.post("anna", posting("1000", "DR", "2025-06-01", "", cust("0000000001", "D", "500.00"), acc("400000", "C", "500.00")))
@@ -322,6 +324,7 @@ func TestLedgerReportOpenItemsAndBalanceSheet(t *testing.T) {
 }
 
 func TestLedgerReportReclassificationAndReconciliation(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := reportsKernel(t, k)
 		type reclassification struct {
@@ -403,6 +406,7 @@ func TestLedgerReportReclassificationAndReconciliation(t *testing.T) {
 }
 
 func TestLedgerReportService(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := reportsKernel(t, k)
 		e.post("anna", posting("1000", "SA", "2026-03-01", "", acc("100000", "D", "100.00"), acc("400000", "C", "100.00")))
@@ -480,6 +484,7 @@ func TestLedgerReportService(t *testing.T) {
 }
 
 func TestLedgerSampleData(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		e := ledgerKernel(t, k)
 		ctx := context.Background()

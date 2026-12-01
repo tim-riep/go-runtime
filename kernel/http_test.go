@@ -50,6 +50,7 @@ func stateOf(t *testing.T, k *kernel.Kernel, path string) (string, bool) {
 // TestHTTPServiceLifecycle installs service nodes, activates them, keeps
 // the activation across an upgrade and removes it with the package.
 func TestHTTPServiceLifecycle(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -125,6 +126,7 @@ func TestHTTPServiceLifecycle(t *testing.T) {
 // whose object, fields or values do not fit, and needs the object's
 // package in requires.
 func TestNodeCheckDefinitions(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

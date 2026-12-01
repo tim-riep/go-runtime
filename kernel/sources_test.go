@@ -121,6 +121,7 @@ func versionOf(t *testing.T, k *kernel.Kernel, id string) string {
 // repositories, leaves a matching installed dependency alone and records
 // the origins.
 func TestSourceChain(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -193,6 +194,7 @@ func TestSourceChain(t *testing.T) {
 // rejects conflicts, cycles, missing sources, sources of kernel packages,
 // owners outside the allowed list and versions that differ from the tag.
 func TestSourceDependencies(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -261,8 +263,10 @@ func TestSourceDependencies(t *testing.T) {
 // allowed, exports a lock and installs it into a second database from the
 // cache without network.
 func TestSourceIntegrity(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			k, err := kernel.Open(ctx, db.DSN)
 			if err != nil {
@@ -338,6 +342,7 @@ func TestSourceIntegrity(t *testing.T) {
 // TestSourceUpgrade lists outdated packages and upgrades within the
 // constraint of the installation, or to an explicit version.
 func TestSourceUpgrade(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -387,6 +392,7 @@ func TestSourceUpgrade(t *testing.T) {
 // TestSourcePrefixedTags installs packages from directories of one
 // repository that releases each with tags of its own prefix.
 func TestSourcePrefixedTags(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

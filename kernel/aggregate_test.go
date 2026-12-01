@@ -78,6 +78,7 @@ func mustSums(t *testing.T, k *kernel.Kernel, method string, args ...string) str
 }
 
 func TestAggregates(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		aggregateKernel(t, k)
 		if got := mustSums(t, k, "TOTAL", "null"); got != `{"SUM_AMOUNT":null,"COUNT":0,"SUM_QTY":null,"MAX_PERIOD":null}` {
@@ -138,6 +139,7 @@ func TestAggregates(t *testing.T) {
 // TestAggregateSumBeyondColumns sums more than 18 digits: PostgreSQL keeps
 // the sum exact, SQLite, which sums the scaled integers of DEC, overflows.
 func TestAggregateSumBeyondColumns(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		aggregateKernel(t, k)
 		for i := range 10 {
@@ -155,6 +157,7 @@ func TestAggregateSumBeyondColumns(t *testing.T) {
 }
 
 func TestAggregateRules(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		aggregateKernel(t, k)
 		for _, c := range []struct{ code, msg string }{
@@ -189,11 +192,13 @@ func TestAggregateRules(t *testing.T) {
 // TestAggregateChangesInParallel changes a field by a value in parallel
 // executions under PostgreSQL: no change is lost.
 func TestAggregateChangesInParallel(t *testing.T) {
+	t.Parallel()
 	for _, db := range testutil.Databases(t) {
 		if db.Name == "sqlite" {
 			continue
 		}
 		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
 			k, err := kernel.Open(context.Background(), db.DSN)
 			if err != nil {
 				t.Fatal(err)

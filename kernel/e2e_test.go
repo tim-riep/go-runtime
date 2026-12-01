@@ -30,6 +30,7 @@ import (
 // two tenants: install, upgrade, constraint checks across tenant borders,
 // tenant deletion and removal of all packages.
 func TestEndToEnd(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

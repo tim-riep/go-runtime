@@ -32,6 +32,7 @@ import (
 // TestUsers creates users and tokens, signs them in and locks a user
 // after failed logins.
 func TestUsers(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

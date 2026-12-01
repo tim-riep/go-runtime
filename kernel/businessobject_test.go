@@ -109,6 +109,7 @@ func boFiles(version, bo, members string) map[string]string {
 // TestBusinessObjectRepository installs a business object, reads it back
 // and applies the rules for upgrades.
 func TestBusinessObjectRepository(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)
@@ -177,6 +178,7 @@ func TestBusinessObjectRepository(t *testing.T) {
 // TestBehaviorClassSignatures rejects a behavior class that misses a
 // method or has one with another signature, naming the expected one.
 func TestBehaviorClassSignatures(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

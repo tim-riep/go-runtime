@@ -75,6 +75,7 @@ func forged(t *testing.T, name string, content []byte, claimed uint64) []byte {
 // TestArchives reads archives of several tools and rejects names, links,
 // encrypted entries and bombs with forged sizes.
 func TestArchives(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		initialized(t, k)

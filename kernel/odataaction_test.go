@@ -25,6 +25,7 @@ import (
 )
 
 func TestODataActions(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		c := itemsKernel(t, k)
 		eva, nina := basicAuth("eva", "secret"), basicAuth("nina", "secret")
@@ -76,6 +77,7 @@ func TestODataActions(t *testing.T) {
 // TestODataExtensionOfTRDEMOFIN runs the action and the dependent entity that
 // TRDEMOOTTO adds to the companies of TRDEMOFIN through the service of TRDEMOFIN.
 func TestODataExtensionOfTRDEMOFIN(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		c := odataKernel(t, k)

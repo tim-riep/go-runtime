@@ -79,6 +79,7 @@ func sessionInfo(t *testing.T, a answer) kernel.SessionInfo {
 }
 
 func TestWebSessions(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		ctx := context.Background()
 		var mu sync.Mutex
@@ -251,6 +252,7 @@ func TestWebSessions(t *testing.T) {
 }
 
 func TestWebSessionInsecureCookie(t *testing.T) {
+	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
 		k.SetSessionSettings(kernel.SessionSettings{InsecureCookie: true})
 		c := httpKernel(t, k)
