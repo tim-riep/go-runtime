@@ -32,7 +32,7 @@ type entry struct {
 	mode fs.FileMode
 }
 
-func archive(t *testing.T, entries ...entry) []byte {
+func archive(t testing.TB, entries ...entry) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
@@ -55,7 +55,7 @@ func archive(t *testing.T, entries ...entry) []byte {
 	return buf.Bytes()
 }
 
-func read(t *testing.T, fsys fs.FS, name string) string {
+func read(t testing.TB, fsys fs.FS, name string) string {
 	t.Helper()
 	b, err := fs.ReadFile(fsys, name)
 	if err != nil {
@@ -119,6 +119,11 @@ func TestRejected(t *testing.T) {
 		{[]entry{m, {name: "src/link", data: "/etc/passwd", mode: fs.ModeSymlink | 0o777}}, "symbolic link"},
 		{[]entry{m, {name: "dev", data: "", mode: fs.ModeDevice | 0o644}}, "no regular file"},
 		{[]entry{m, {name: "a.txt", data: "1"}, {name: "./a.txt", data: "2"}}, "twice"},
+		{[]entry{m, {name: "", data: "x"}}, "is no file in the package"},
+		{[]entry{m, {name: ".", data: "x"}}, "is no file in the package"},
+		{[]entry{m, {name: "src/.", data: "x"}, {name: "src/A.class", data: "a"}}, `"src" is a file and a directory`},
+		{[]entry{m, {name: "src", data: "x"}, {name: "src/A.class", data: "a"}}, `"src" is a file and a directory`},
+		{[]entry{m, {name: "a/b/c", data: "x"}, {name: "a", data: "a"}}, `"a" is a file and a directory`},
 	} {
 		_, err := pkgzip.Open("bad.zip", archive(t, c.entries...), pkgzip.DefaultLimits, pkgzip.Options{})
 		expectRejected(t, err, c.want)

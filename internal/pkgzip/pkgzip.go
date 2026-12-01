@@ -99,6 +99,9 @@ func Open(name string, data []byte, l Limits, opts Options) (fs.FS, error) {
 			return nil, reject(raw, "is no regular file")
 		}
 		clean := path.Clean(raw)
+		if clean == "." {
+			return nil, reject(raw, "is no file in the package")
+		}
 		if _, dup := files[clean]; dup {
 			return nil, reject(raw, "is in the archive twice")
 		}
@@ -118,6 +121,15 @@ func Open(name string, data []byte, l Limits, opts Options) (fs.FS, error) {
 			return nil, reject("", "its files have more than the limit of %d bytes", l.Total)
 		}
 		files[clean] = b
+	}
+	// A file such as a/. cleans to a; next to a/b it would be a file and
+	// a directory at once, and the files below it would be lost.
+	for p := range files {
+		for dir := path.Dir(p); dir != "."; dir = path.Dir(dir) {
+			if _, file := files[dir]; file {
+				return nil, reject(dir, "is a file and a directory")
+			}
+		}
 	}
 	if _, root := files["manifest.json"]; opts.StripTop || !root && opts.Dir == "" {
 		if top, ok := commonTop(files); ok {
