@@ -19,11 +19,16 @@ import (
 	"testing"
 
 	"github.com/tim-riep/go-runtime/internal/auth"
+	"github.com/tim-riep/go-runtime/internal/testutil"
 )
 
 // TestMain hashes passwords at the lowest cost: the tests create many
-// users, and CheckPassword reads the parameters from the hash.
+// users, and CheckPassword reads the parameters from the hash. Against
+// PostgreSQL, at most testutil.MaxPostgresParallel tests run in parallel
+// unless -parallel says otherwise, so that the connections stay below the
+// limit of the server.
 func TestMain(m *testing.M) {
 	auth.UseTestParameters()
+	testutil.LimitParallel()
 	os.Exit(m.Run())
 }

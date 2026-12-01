@@ -1719,9 +1719,12 @@ RT_TEST_POSTGRES_DSN=postgres://localhost/go_runtime_test go test -p 1 -timeout 
 ```
 
 SQLite tests always run. PostgreSQL tests run when `RT_TEST_POSTGRES_DSN` is set; each test
-works in its own schema that is dropped afterwards. The package `./kernel` takes close to ten
-minutes against PostgreSQL, the default timeout of `go test`, hence `-timeout 30m`, which
-`make test` passes as well. The generated DDL per dialect is compared
+works in its own schema that is dropped afterwards. The tests of `./kernel` run in parallel and
+take about eight minutes against PostgreSQL with 4 CPUs, close to the default timeout of
+`go test`, hence `-timeout 30m`, which `make test` passes as well. Against PostgreSQL at most
+four of them run at once unless `-parallel` is given: each one opens connection pools of its
+own and holds about seven connections, and the default `max_connections` of PostgreSQL is
+100. More gain nothing. The generated DDL per dialect is compared
 with golden files in `testdata/golden`; after an intended change, update them with:
 
 ```bash

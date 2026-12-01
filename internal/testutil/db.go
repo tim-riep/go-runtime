@@ -17,10 +17,12 @@ package testutil
 import (
 	"crypto/rand"
 	"database/sql"
+	"flag"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -108,4 +110,46 @@ func Another(t testing.TB, db Database) Database {
 		return postgresSchema(t, os.Getenv(PostgresEnv))
 	}
 	return Database{Name: "sqlite", DSN: "sqlite:" + filepath.Join(t.TempDir(), "rt2.db")}
+}
+
+// MaxPostgresParallel is the number of parallel tests that LimitParallel
+// allows against PostgreSQL. Every kernel opens a connection pool of its
+// own, so a parallel test holds about seven connections; four of them stay
+// well below the default max_connections of 100, and more gain nothing.
+const MaxPostgresParallel = 4
+
+// LimitParallel lowers -test.parallel to MaxPostgresParallel when
+// PostgresEnv is set and the flag was not given. It must be called from
+// TestMain before m.Run.
+func LimitParallel() {
+	if !flag.Parsed() {
+		flag.Parse()
+	}
+	explicit := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "test.parallel" {
+			explicit = true
+		}
+	})
+	f := flag.Lookup("test.parallel")
+	if f == nil {
+		return
+	}
+	current, err := strconv.Atoi(f.Value.String())
+	if err != nil {
+		return
+	}
+	n := parallelLimit(current, explicit, os.Getenv(PostgresEnv) != "")
+	if n != current {
+		_ = f.Value.Set(strconv.Itoa(n))
+	}
+}
+
+// parallelLimit returns the number of parallel tests for the given value of
+// -test.parallel.
+func parallelLimit(current int, explicit, postgres bool) int {
+	if explicit || !postgres || current <= MaxPostgresParallel {
+		return current
+	}
+	return MaxPostgresParallel
 }
