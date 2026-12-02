@@ -121,6 +121,8 @@ func TestConvert(t *testing.T) {
 		{dec(5, 2), dec(5, 2), `"C"`},
 		{dec(5, 2), dec(7, 2), `"C"`},
 		{dec(5, 2), dec(7, 4), `"C" * 100`},
+		{dec(5, 2), dec(5, 1), `CASE WHEN "C" >= 0 THEN ("C" + 5) / 10 ELSE ("C" - 5) / 10 END`},
+		{dec(5, 3), dec(5, 0), `CASE WHEN "C" >= 0 THEN ("C" + 500) / 1000 ELSE ("C" - 500) / 1000 END`},
 		{&model.Domain{Type: model.Char, Length: 3}, &model.Domain{Type: model.Char, Length: 5}, `"C"`},
 		{&model.Domain{Type: model.Int4}, &model.Domain{Type: model.Int8}, `"C"`},
 	}

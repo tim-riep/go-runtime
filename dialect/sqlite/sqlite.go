@@ -302,8 +302,12 @@ func (d *Dialect) rebuild(cur, want *model.Physical, c, w *model.Table) ([]strin
 }
 
 // convert returns the expression copying a column from domain from to
-// domain to. Only a change of DEC scale needs arithmetic; reducing the scale
-// truncates and is therefore a destructive change.
+// domain to. Only a change of DEC scale needs arithmetic. Reducing the
+// scale rounds half away from zero, as PostgreSQL does and as the language
+// rounds with as, and is therefore a destructive change. Integer division
+// truncates towards zero, so half of the divisor is added to positive and
+// subtracted from negative values first; DEC has at most 18 digits, so
+// the sum cannot overflow.
 func convert(col string, from, to *model.Domain) string {
 	if from.Type != model.Dec || to.Type != model.Dec || from.Decimals == to.Decimals {
 		return col
@@ -311,7 +315,11 @@ func convert(col string, from, to *model.Domain) string {
 	if delta := to.Decimals - from.Decimals; delta > 0 {
 		return col + " * 1" + strings.Repeat("0", delta)
 	}
-	return col + " / 1" + strings.Repeat("0", from.Decimals-to.Decimals)
+	k := from.Decimals - to.Decimals
+	div := "1" + strings.Repeat("0", k)
+	half := "5" + strings.Repeat("0", k-1)
+	return "CASE WHEN " + col + " >= 0 THEN (" + col + " + " + half + ") / " + div +
+		" ELSE (" + col + " - " + half + ") / " + div + " END"
 }
 
 // Transact implements dialect.Dialect. PRAGMA foreign_keys has no effect

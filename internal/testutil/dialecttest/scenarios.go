@@ -45,6 +45,7 @@ func Run(t *testing.T, d dialect.Dialect) {
 		{"NotNull", notNull},
 		{"ChangeDefaults", changeDefaults},
 		{"DecimalScaleIncrease", decimalScaleIncrease},
+		{"DecimalScaleReduction", decimalScaleReduction},
 		{"WiderInteger", widerInteger},
 		{"DropColumnAndPrimaryKey", dropColumnAndPrimaryKey},
 		{"DropTable", dropTable},
@@ -516,6 +517,27 @@ func decimalScaleIncrease(e *Env) {
 	e.MustApply(s(9, 3))
 	e.Accepts(TableMain, "AMOUNT", "999999.999")
 	e.AssertRows([][]string{{"1", "1.250"}, {"2", "-999.990"}}, TableMain, "ID", "AMOUNT")
+}
+
+// decimalScaleReduction makes a DEC domain less precise: the values are
+// rounded half away from zero, as the language rounds with as.
+func decimalScaleReduction(e *Env) {
+	s := func(p, sc int) *model.Schema {
+		set := func(m map[string]*model.Domain) { m["D52"].Length, m["D52"].Decimals = p, sc }
+		return Schema(domains(set), mainTable(Field("AMOUNT", "D52")))
+	}
+	e.MustApply(s(5, 2))
+	for i, v := range []string{"1.25", "-1.25", "1.24", "-1.24", "1.26", "-1.26", "0.05", "-0.05", "0.04", "999.95", "-999.95"} {
+		e.MustInsert(TableMain, "ID", i+1, "AMOUNT", v)
+	}
+	e.MustApply(s(5, 1))
+	e.AssertRows([][]string{{"1", "1.3"}, {"2", "-1.3"}, {"3", "1.2"}, {"4", "-1.2"}, {"5", "1.3"}, {"6", "-1.3"},
+		{"7", "0.1"}, {"8", "-0.1"}, {"9", "0.0"}, {"10", "1000.0"}, {"11", "-1000.0"}}, TableMain, "ID", "AMOUNT")
+	e.MustApply(s(5, 0))
+	e.AssertRows([][]string{{"1", "1"}, {"2", "-1"}, {"3", "1"}, {"4", "-1"}, {"5", "1"}, {"6", "-1"},
+		{"7", "0"}, {"8", "0"}, {"9", "0"}, {"10", "1000"}, {"11", "-1000"}}, TableMain, "ID", "AMOUNT")
+	e.Accepts(TableMain, "AMOUNT", "99999")
+	e.Rejects(TableMain, "AMOUNT", "100000", rterr.ViolationCheck)
 }
 
 // widerInteger changes the base type of a column from INT4 to INT8.
