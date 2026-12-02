@@ -248,7 +248,11 @@ func String(a Dec, s int) string {
 func Parse(text string, s int) (Dec, error) {
 	t := strings.TrimSpace(strings.ReplaceAll(text, "_", ""))
 	neg := strings.HasPrefix(t, "-")
-	t = strings.TrimPrefix(strings.TrimPrefix(t, "-"), "+")
+	if neg {
+		t = t[1:]
+	} else {
+		t = strings.TrimPrefix(t, "+")
+	}
 	ip, fp, _ := strings.Cut(t, ".")
 	if ip == "" && fp == "" || strings.ContainsFunc(ip+fp, func(r rune) bool { return r < '0' || r > '9' }) {
 		return Dec{}, errors.New("not a decimal number: " + text)
@@ -273,10 +277,15 @@ func clamp(n *big.Int, from, to int) *big.Int {
 	case to > from:
 		return new(big.Int).Mul(n, pow10big[min(to-from, len(pow10big)-1)])
 	case to < from:
-		if from-to >= len(pow10big) {
-			return new(big.Int)
-		}
-		return roundDiv(n, pow10big[from-to])
+		return roundDiv(n, pow10(from-to))
 	}
 	return n
+}
+
+// pow10 returns 10^n, from the table when it is there.
+func pow10(n int) *big.Int {
+	if n < len(pow10big) {
+		return pow10big[n]
+	}
+	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil)
 }
