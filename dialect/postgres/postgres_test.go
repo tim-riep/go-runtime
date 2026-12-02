@@ -177,7 +177,7 @@ func TestClassifyError(t *testing.T) {
 	for code, kind := range map[string]rterr.ViolationKind{
 		"23503": rterr.ViolationForeignKey, "23514": rterr.ViolationCheck, "23502": rterr.ViolationNotNull,
 		"23505": rterr.ViolationUnique, "22001": rterr.ViolationCheck, "22003": rterr.ViolationCheck,
-		"22007": rterr.ViolationCheck, "22008": rterr.ViolationCheck,
+		"22007": rterr.ViolationCheck, "22008": rterr.ViolationCheck, "22P02": rterr.ViolationCheck,
 	} {
 		pe := &pgconn.PgError{Code: code, TableName: "/TRDT/T", ConstraintName: "/TRDT/T#CK#X"}
 		var cv *rterr.ConstraintViolation

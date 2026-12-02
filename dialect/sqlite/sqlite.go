@@ -498,6 +498,7 @@ func (*Dialect) Decode(d *model.Domain, v any) (any, error) {
 // Extended result codes of constraint violations.
 const (
 	codeCheck      = 275
+	codeDatatype   = 3091 // a value does not fit the type of a STRICT column
 	codeForeignKey = 787
 	codeBusy       = 5
 	codeNotNull    = 1299
@@ -525,6 +526,10 @@ func (*Dialect) ClassifyError(err error) error {
 			cv.Constraint = strings.TrimSpace(strings.Split(after, " (")[0])
 			cv.Table, _, _ = strings.Cut(cv.Constraint, "#")
 		}
+	case codeDatatype:
+		// A conversion produced a value of the wrong storage class, e.g.
+		// text that is no number or an integer that overflowed to REAL.
+		cv.Kind = rterr.ViolationCheck
 	case codeNotNull:
 		cv.Kind = rterr.ViolationNotNull
 	case codePrimaryKey, codeUnique:

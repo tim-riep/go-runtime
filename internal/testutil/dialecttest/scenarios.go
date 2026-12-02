@@ -570,12 +570,15 @@ type typeChange struct {
 // fail the same way.
 func baseTypeChange(e *Env) {
 	cases := map[string]typeChange{
-		"INT4 to INT8":         {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Int8, 0, 0), values: []string{"12", "-5"}, want: []string{"12", "-5"}},
-		"INT4 to DEC":          {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Dec, 10, 2), values: []string{"12", "-5"}, want: []string{"12.00", "-5.00"}},
-		"INT8 to DEC too long": {from: Dom("V", model.Int8, 0, 0), to: Dom("V", model.Dec, 5, 2), values: []string{"1000"}, fails: rterr.ViolationCheck},
-		"DEC to INT8":          {from: Dom("V", model.Dec, 5, 2), to: Dom("V", model.Int8, 0, 0), values: []string{"12.34", "-12.50", "0.50", "999.99"}, want: []string{"12", "-13", "1", "1000"}},
-		"DEC to INT4":          {from: Dom("V", model.Dec, 4, 0), to: Dom("V", model.Int4, 0, 0), values: []string{"9999"}, want: []string{"9999"}},
-		"DEC to DEC scale":     {from: Dom("V", model.Dec, 5, 0), to: Dom("V", model.Dec, 7, 2), values: []string{"12"}, want: []string{"12.00"}},
+		"INT4 to INT8":           {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Int8, 0, 0), values: []string{"12", "-5"}, want: []string{"12", "-5"}},
+		"INT4 to DEC":            {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Dec, 10, 2), values: []string{"12", "-5"}, want: []string{"12.00", "-5.00"}},
+		"INT8 to DEC too long":   {from: Dom("V", model.Int8, 0, 0), to: Dom("V", model.Dec, 5, 2), values: []string{"1000"}, fails: rterr.ViolationCheck},
+		"DEC to INT8":            {from: Dom("V", model.Dec, 5, 2), to: Dom("V", model.Int8, 0, 0), values: []string{"12.34", "-12.50", "0.50", "999.99"}, want: []string{"12", "-13", "1", "1000"}},
+		"DEC to INT4":            {from: Dom("V", model.Dec, 4, 0), to: Dom("V", model.Int4, 0, 0), values: []string{"9999"}, want: []string{"9999"}},
+		"DEC scale overflow":     {from: Dom("V", model.Dec, 18, 0), to: Dom("V", model.Dec, 18, 1), values: []string{"999999999999999999"}, fails: rterr.ViolationCheck},
+		"CHAR to INT4":           {from: Dom("V", model.Char, 5, 0), to: Dom("V", model.Int4, 0, 0), values: []string{"12", "-7"}, want: []string{"12", "-7"}},
+		"CHAR to INT4 no number": {from: Dom("V", model.Char, 5, 0), to: Dom("V", model.Int4, 0, 0), values: []string{"x"}, fails: rterr.ViolationCheck},
+		"DEC to DEC scale":       {from: Dom("V", model.Dec, 5, 0), to: Dom("V", model.Dec, 7, 2), values: []string{"12"}, want: []string{"12.00"}},
 		"INT4 with default to DEC": {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Dec, 10, 2), def: model.ValueDefault("7"),
 			values: []string{"12"}, want: []string{"12.00"}},
 		"CHAR to STRING":          {from: Dom("V", model.Char, 5, 0), to: Dom("V", model.String, 0, 0), values: []string{"äöü", ""}, want: []string{"äöü", ""}},

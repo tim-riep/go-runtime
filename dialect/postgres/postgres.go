@@ -439,7 +439,7 @@ func (*Dialect) ClassifyError(err error) error {
 		cv.Kind = rterr.ViolationNotNull
 	case "23505":
 		cv.Kind = rterr.ViolationUnique
-	case "22001", "22003", "22007", "22008": // too long, numeric overflow, invalid date or time
+	case "22001", "22003", "22007", "22008", "22P02": // too long, numeric overflow, invalid date or time, invalid text of a type
 		cv.Kind = rterr.ViolationCheck
 	default:
 		return err
