@@ -326,6 +326,12 @@ func TestVerify(t *testing.T) {
 	if err := valid().Verify(); err != nil {
 		t.Fatalf("the valid program: %v", err)
 	}
+	end := valid()
+	end.Funcs[0].Code[7] = 11 // a jump to the end of the code
+	end.Funcs[0].Handlers[0].End = 11
+	if err := end.Verify(); err != nil {
+		t.Fatalf("a jump to the end: %v", err)
+	}
 	code := func(p *bytecode.Program) []int32 { return p.Funcs[0].Code }
 	for _, c := range []struct {
 		name     string
@@ -337,6 +343,18 @@ func TestVerify(t *testing.T) {
 		{"missing operand", func(p *bytecode.Program) { p.Funcs[0].Code = append(code(p), int32(bytecode.LOAD)) }, "invalid instruction at 11"},
 		{"jump past the end", func(p *bytecode.Program) { code(p)[7] = 12 }, "invalid operand of JUMP at 6"},
 		{"negative jump", func(p *bytecode.Program) { code(p)[7] = -1 }, "invalid operand of JUMP"},
+		{"jump into an operand", func(p *bytecode.Program) { code(p)[7] = 1 }, "jump at 6 into the middle of an instruction"},
+		{"loop exit into an operand", func(p *bytecode.Program) {
+			p.Funcs[0].Code = append(code(p), int32(bytecode.FOR_TEST), 0, 0, 0, 5)
+		}, "jump at 11 into the middle of an instruction"},
+		{"cursor exit into an operand", func(p *bytecode.Program) {
+			code(p)[8], code(p)[9] = int32(bytecode.DB_NEXT), 3
+		}, "jump at 8 into the middle of an instruction"},
+		{"handler target in an operand", func(p *bytecode.Program) { p.Funcs[0].Handlers[0].Target = 3 }, "invalid exception handler"},
+		{"handler start in an operand", func(p *bytecode.Program) { p.Funcs[0].Handlers[0].Start = 1 }, "invalid exception handler"},
+		{"handler end in an operand", func(p *bytecode.Program) { p.Funcs[0].Handlers[0].End = 5 }, "invalid exception handler"},
+		{"handler end before start", func(p *bytecode.Program) { p.Funcs[0].Handlers[0].Start = 8 }, "invalid exception handler"},
+		{"handler end past the code", func(p *bytecode.Program) { p.Funcs[0].Handlers[0].End = 12 }, "invalid exception handler"},
 		{"string out of range", func(p *bytecode.Program) { code(p)[1] = 1 }, "invalid operand of CONST_STR at 0"},
 		{"local out of range", func(p *bytecode.Program) { code(p)[3] = 1 }, "invalid operand of STORE at 2"},
 		{"function out of range", func(p *bytecode.Program) {
@@ -382,17 +400,6 @@ func TestVerify(t *testing.T) {
 				t.Fatal("Decode accepts the program")
 			}
 		})
-	}
-}
-
-// TestVerifyJumpIntoInstruction documents a gap: jump and handler targets
-// are checked for their range, not for the start of an instruction. The
-// VM recovers from the panic such code may cause.
-func TestVerifyJumpIntoInstruction(t *testing.T) {
-	p := valid()
-	p.Funcs[0].Code[7] = 1 // the operand of CONST_STR
-	if err := p.Verify(); err != nil {
-		t.Fatalf("Verify now checks jump targets (%v); turn this test around", err)
 	}
 }
 

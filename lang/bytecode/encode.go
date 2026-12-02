@@ -579,7 +579,15 @@ func (p *Program) Verify() error {
 	}
 	for fi := range p.Funcs {
 		f := &p.Funcs[fi]
+		// starts marks the offsets an instruction begins at, plus the end
+		// of the code; jumps and handlers must land on one of them so that
+		// the VM never runs an operand as an opcode.
+		starts := make([]bool, len(f.Code)+1)
+		starts[len(f.Code)] = true
+		type jump struct{ pc, target int }
+		var jumps []jump
 		for pc := 0; pc < len(f.Code); {
+			starts[pc] = true
 			op := Op(f.Code[pc])
 			if !op.Valid() || pc+op.Operands() >= len(f.Code) {
 				return fmt.Errorf("bytecode: %s: invalid instruction at %d", f.Name, pc)
@@ -603,8 +611,10 @@ func (p *Program) Verify() error {
 				ok = in(arg(0), f.Captures)
 			case FOR_TEST, FOR_STEP:
 				ok = in(arg(0), f.Locals) && in(arg(1), f.Locals) && in(arg(2), f.Locals) && in(arg(3), len(f.Code)+1)
-			case JUMP, JUMP_FALSE, JUMP_TRUE, JUMP_NULL, JUMP_NOTNULL:
+				jumps = append(jumps, jump{pc, arg(3)})
+			case JUMP, JUMP_FALSE, JUMP_TRUE, JUMP_NULL, JUMP_NOTNULL, DB_NEXT:
 				ok = in(arg(0), len(f.Code)+1)
+				jumps = append(jumps, jump{pc, arg(0)})
 			case NEW_OBJ, STATICS, CALL_IFACE:
 				ok = ref(arg(0), len(p.Classes))
 			case NEW_STRUCT:
@@ -615,8 +625,6 @@ func (p *Program) Verify() error {
 				ok = in(arg(0), len(p.Funcs))
 			case DB_QUERY, DB_CURSOR:
 				ok = in(arg(0), len(p.Queries))
-			case DB_NEXT:
-				ok = in(arg(0), len(f.Code)+1)
 			case XFORM:
 				ok = in(arg(0), len(p.Transforms))
 			case AUTH_CHECK:
@@ -631,13 +639,20 @@ func (p *Program) Verify() error {
 			}
 			pc += 1 + op.Operands()
 		}
+		for _, j := range jumps {
+			if !starts[j.target] {
+				return fmt.Errorf("bytecode: %s: jump at %d into the middle of an instruction", f.Name, j.pc)
+			}
+		}
 		for _, r := range f.Raises {
 			if !ref(r, len(p.Classes)) {
 				return fmt.Errorf("bytecode: %s: invalid exception class", f.Name)
 			}
 		}
 		for _, h := range f.Handlers {
-			if !in(h.Target, len(f.Code)) || h.Class != -1 && !ref(h.Class, len(p.Classes)) {
+			if !in(h.Target, len(f.Code)) || !starts[h.Target] ||
+				!in(h.Start, len(f.Code)+1) || !in(h.End, len(f.Code)+1) || h.Start > h.End || !starts[h.Start] || !starts[h.End] ||
+				h.Class != -1 && !ref(h.Class, len(p.Classes)) {
 				return fmt.Errorf("bytecode: %s: invalid exception handler", f.Name)
 			}
 		}
