@@ -1,0 +1,233 @@
+// Copyright 2026 The go-runtime Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package odata_test
+
+import (
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tim-riep/go-runtime/internal/odata"
+)
+
+// itemRows are rows of /TRODATA/ITEMS in the form of the transaction
+// buffer, by field name.
+func itemRows() []map[string]any {
+	day := func(d int) time.Time { return time.Date(2026, 1, d, 0, 0, 0, 0, time.UTC) }
+	return []map[string]any{
+		{"ITEM_ID": "I1", "NAME": "Alpha", "STATUS": "NEW", "NOTE": nil, "AMOUNT": "10.50", "QUANTITY": int64(3), "ACTIVE": true,
+			"DUE_ON": day(2), "DONE_AT": time.Date(2026, 1, 1, 23, 0, 0, 0, time.UTC)},
+		{"ITEM_ID": "I2", "NAME": "Beta", "STATUS": "CLOSED", "NOTE": "", "AMOUNT": "-1.00", "QUANTITY": int64(1), "ACTIVE": false,
+			"DUE_ON": day(3), "DONE_AT": nil},
+		{"ITEM_ID": "I3", "NAME": "it's", "STATUS": "NEW", "NOTE": "x", "AMOUNT": nil, "QUANTITY": nil, "ACTIVE": nil,
+			"DUE_ON": nil, "DONE_AT": time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)},
+	}
+}
+
+func matching(t *testing.T, filter string) []string {
+	t.Helper()
+	items := itemsModel(t).Set("Items").Type
+	x, e := odata.ParseFilter(filter, items)
+	if e != nil {
+		t.Fatalf("%s: %v", filter, e)
+	}
+	var out []string
+	for _, r := range itemRows() {
+		ok, e := odata.Matches(x, r)
+		if e != nil {
+			t.Fatalf("%s: %v", filter, e)
+		}
+		if ok {
+			out = append(out, r["ITEM_ID"].(string))
+		}
+	}
+	return out
+}
+
+func TestFilterMatches(t *testing.T) {
+	cases := map[string][]string{
+		"NOTE eq null":                         {"I1"},
+		"NOTE eq ''":                           {"I2"},
+		"NOTE ne null":                         {"I2", "I3"},
+		"NOTE ne ''":                           {"I1", "I3"},
+		"null eq NOTE":                         {"I1"},
+		"NAME eq 'it''s'":                      {"I3"},
+		"QUANTITY gt 1":                        {"I1"},
+		"QUANTITY ge 1":                        {"I1", "I2"},
+		"QUANTITY lt 3":                        {"I2"},
+		"QUANTITY le 3":                        {"I1", "I2"},
+		"QUANTITY ne 3":                        {"I2", "I3"},
+		"AMOUNT eq 10.5":                       {"I1"},
+		"AMOUNT gt -1":                         {"I1"},
+		"AMOUNT ge -1.000":                     {"I1", "I2"},
+		"AMOUNT lt 0":                          {"I2"},
+		"ACTIVE eq true":                       {"I1"},
+		"ACTIVE eq false":                      {"I2"},
+		"not (ACTIVE eq true)":                 {"I2", "I3"},
+		"DUE_ON eq 2026-01-02":                 {"I1"},
+		"DUE_ON gt 2026-01-02":                 {"I2"},
+		"DONE_AT lt 2026-01-02T00:00:00Z":      {"I1"},
+		"DONE_AT ge 2026-01-02T01:00:00+01:00": {"I3"},
+		"contains(NAME,'lph')":                 {"I1"},
+		"startswith(NAME,'Be')":                {"I2"},
+		"endswith(NAME,'s')":                   {"I3"},
+		"contains(NOTE,'')":                    {"I2", "I3"},
+		"STATUS in ('NEW','OTHER')":            {"I1", "I3"},
+		"NOTE in ('', 'x')":                    {"I2", "I3"},
+		// and binds tighter than or.
+		"QUANTITY eq 1 or QUANTITY eq 3 and ACTIVE eq false":   {"I2"},
+		"(QUANTITY eq 1 or QUANTITY eq 3) and ACTIVE eq false": {"I2"},
+		"QUANTITY eq 3 or QUANTITY eq 1 and ACTIVE eq false":   {"I1", "I2"},
+		"not ACTIVE eq true or NOTE eq 'x'":                    {"I2", "I3"},
+		"STATUS eq 'NEW' and not (NOTE eq null)":               {"I3"},
+	}
+	for filter, want := range cases {
+		if got := matching(t, filter); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", filter, got, want)
+		}
+	}
+}
+
+func TestFilterErrors(t *testing.T) {
+	items := itemsModel(t).Set("Items").Type
+	for _, filter := range []string{
+		"", "NAME", "NAME eq", "UNKNOWN eq 1", "NAME eq 'x", "NAME xx 'a'", "(NAME eq 'a'", "NAME eq 'a')",
+		"contains(NAME)", "QUANTITY eq 'a'", "QUANTITY gt null", "DUE_ON eq 2026-02-30", "NAME eq 'a' and", "STATUS in ()",
+	} {
+		if x, e := odata.ParseFilter(filter, items); e == nil {
+			t.Errorf("%q accepted: %#v", filter, x)
+		} else if e.Status != http.StatusBadRequest && e.Status != http.StatusNotImplemented {
+			t.Errorf("%q: status %d", filter, e.Status)
+		}
+	}
+}
+
+func query(t *testing.T, raw string) (*odata.Query, *odata.Error) {
+	t.Helper()
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return odata.ParseQuery(values, itemsModel(t).Set("Items").Type)
+}
+
+func TestParseQuery(t *testing.T) {
+	q, e := query(t, "$top=5&$skip=2&$count=true&$orderby=NAME desc,ITEM_ID&$select=NAME,NOTE&tenant=X&lang=de")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if q.Top != 5 || q.Skip != 2 || !q.Count || q.Filter != nil {
+		t.Errorf("query %+v", q)
+	}
+	if len(q.OrderBy) != 2 || q.OrderBy[0].P.Name != "NAME" || !q.OrderBy[0].Desc || q.OrderBy[1].P.Name != "ITEM_ID" || q.OrderBy[1].Desc {
+		t.Errorf("orderby %+v", q.OrderBy)
+	}
+	if got := odata.SelectText(q.Select); got != "NAME,NOTE" {
+		t.Errorf("select %s", got)
+	}
+
+	q, e = query(t, "")
+	if e != nil || q.Top != -1 || q.Skip != 0 || q.Select != nil || q.Count {
+		t.Errorf("defaults %+v %v", q, e)
+	}
+
+	for raw, status := range map[string]int{
+		"$top=-1":                    http.StatusBadRequest,
+		"$top=x":                     http.StatusBadRequest,
+		"$skip=-1":                   http.StatusBadRequest,
+		"$skip=99999999999999999999": http.StatusBadRequest,
+		"$count=yes":                 http.StatusBadRequest,
+		"$select=UNKNOWN":            http.StatusBadRequest,
+		"$orderby=UNKNOWN":           http.StatusBadRequest,
+		"$orderby=NAME up":           http.StatusBadRequest,
+		"$top=1&$top=2":              http.StatusBadRequest,
+		"$filter=NAME eq 'a'&$filter=NAME eq 'b'": http.StatusBadRequest,
+		"$unknown=1":      http.StatusBadRequest,
+		"$search=x":       http.StatusNotImplemented,
+		"$apply=x":        http.StatusNotImplemented,
+		"$expand=Unknown": http.StatusBadRequest,
+	} {
+		if q, e := query(t, raw); e == nil || e.Status != status {
+			t.Errorf("%s: %+v %v, want status %d", raw, q, e, status)
+		}
+	}
+}
+
+func TestParsePath(t *testing.T) {
+	m := itemsModel(t)
+	p, e := odata.ParsePath(m, "Items('a''b')")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !p.Single() || p.Type().Name != m.Set("Items").Type.Name || len(p.Key) != 1 || p.Key[0].P.Name != "ITEM_ID" {
+		t.Errorf("path %+v", p)
+	}
+	if got := odata.KeyText(p.Type(), map[string]any{"ITEM_ID": "a'b"}); got != "('a''b')" {
+		t.Errorf("key text %s", got)
+	}
+
+	p, e = odata.ParsePath(m, "Items('I1')/Parts")
+	if e != nil || p.Nav == nil || p.Single() || p.Type().Name != m.Set("Parts").Type.Name {
+		t.Errorf("navigation %+v %v", p, e)
+	}
+	p, e = odata.ParsePath(m, "Items/$count")
+	if e != nil || !p.Count || p.Single() {
+		t.Errorf("count %+v %v", p, e)
+	}
+	p, e = odata.ParsePath(m, "Items(ITEM_ID='I1')")
+	if e != nil || !p.Single() {
+		t.Errorf("named key %+v %v", p, e)
+	}
+	p, e = odata.ParsePath(m, "Items('')")
+	if e != nil || !p.Single() {
+		t.Errorf("empty key %+v %v", p, e)
+	}
+
+	cm := companyModel(t)
+	p, e = odata.ParsePath(cm, "ExchangeRates(FROM_CURRENCY='EUR',TO_CURRENCY='USD',VALID_FROM=2026-01-01)")
+	if e != nil || len(p.Key) != 3 {
+		t.Fatalf("composite key %+v %v", p, e)
+	}
+	row := map[string]any{}
+	for _, k := range p.Key {
+		row[k.P.Field.Name] = odata.GoValue(k.P.Domain, k.Value.Text)
+	}
+	if got := odata.KeyText(p.Type(), row); !strings.HasPrefix(got, "(") || !strings.Contains(got, "FROM_CURRENCY='EUR'") ||
+		!strings.Contains(got, "VALID_FROM=2026-01-01") {
+		t.Errorf("composite key text %s", got)
+	}
+
+	for path, status := range map[string]int{
+		"Unknown":              http.StatusNotFound,
+		"Items('I1')/Unknown":  http.StatusNotFound,
+		"Items(1)":             http.StatusBadRequest,
+		"Items('a'":            http.StatusBadRequest,
+		"Items('a')('b')":      http.StatusBadRequest,
+		"ExchangeRates('EUR')": http.StatusBadRequest,
+		"Items(UNKNOWN='I1')":  http.StatusBadRequest,
+		"Parts(not-a-uuid)":    http.StatusBadRequest,
+	} {
+		set := m
+		if strings.HasPrefix(path, "ExchangeRates") {
+			set = cm
+		}
+		if p, e := odata.ParsePath(set, path); e == nil || e.Status != status {
+			t.Errorf("%s: %+v %v, want %d", path, p, e, status)
+		}
+	}
+}
