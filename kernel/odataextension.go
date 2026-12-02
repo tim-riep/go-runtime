@@ -98,7 +98,7 @@ func (k *Kernel) extendMetadata(ctx context.Context, g *generation, svc *model.S
 	}
 	current, done := base, 0
 	opts := ExecOptions{Language: md.Language, ReadOnly: true, End: RollbackUnlessCommitted, Timeout: timeout,
-		VM: vm.Options{Log: k.requestLog(model.ODataPath)}}
+		VM: vm.Options{Log: k.requestLog(ctx, model.ODataPath)}}
 	err = k.executeWith(ctx, g, opts, func(ctx context.Context, m *vm.Machine) error {
 		_, err := m.ChainJSON(ctx, ODataMetadataPoint, classes, "ADJUST", false, base.Encode(), func(i int, out json.RawMessage) error {
 			done = i + 1

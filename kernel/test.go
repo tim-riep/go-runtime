@@ -111,6 +111,9 @@ func (k *Kernel) testWrap(phys *model.Physical, schema *model.Schema, cache *she
 		if err != nil {
 			return err
 		}
+		// Counted like executeOn counts, after everything else.
+		start := time.Now()
+		defer func() { k.metrics.ObserveExec(err != nil, time.Since(start)) }()
 		x := &execution{k: k, d: k.d, phys: phys, schema: schema, sheets: cache, ctx: ctx, tenant: tenant, opts: opts, test: true}
 		x.sessions = []*session{{x: x, n: 1}}
 		// Deferred, so that a panic in run still discards the sessions and

@@ -107,7 +107,6 @@ func (k *Kernel) serveAction(w http.ResponseWriter, r *http.Request, sr *service
 	case !ok:
 		w.Header().Set("OData-Version", "4.0")
 		w.WriteHeader(http.StatusNoContent)
-		sr.entry.status = http.StatusNoContent
 	case res == model.ResultSelf:
 		sr.answerChange(w, r, path, a.Type, key, f, cs0.messages, http.StatusOK)
 	default:

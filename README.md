@@ -1374,8 +1374,8 @@ The codes are `not-found`, `method-not-handled`, `unauthorized`, `forbidden`,
 `bad-request`, `body-too-large`, `internal-error` (details only in the log) and
 `unavailable` (time limit, with `Retry-After`). A defect of the kernel (a recovered panic)
 answers 500 `internal-error`, rolls back and is logged with its stack; the process keeps
-running. Every request writes an access log line with user, tenant, node, handler, method,
-status, duration and size.
+running. Every request writes an access log line with its request ID, user, tenant, node,
+handler, method, status, duration and size; see [Logging and metrics](#logging-and-metrics).
 
 TRBASE ships two handlers and two nodes:
 
@@ -1409,6 +1409,80 @@ started with, also when an upgrade committed new code in the meantime. `--tls-ce
 `--tls-key` serve HTTPS; `--read-timeout` (30s) and `--write-timeout` (60s) limit reading a
 request and writing a response. In Go, `k.HTTPHandler()` is an `http.Handler` and
 [server](server) runs it with the same options.
+
+### Logging and metrics
+
+Every request writes one line `http request` to the default `slog` logger, at level INFO,
+with `method`, `path`, `status`, `duration`, `bytes` and `request_id`, and `user`, `tenant`,
+`node` and `handler` once the request knows them; an attribute without a value is left out,
+never logged empty. The path is logged without the query string, which may carry secrets.
+A request whose response was aborted after it started logs status 500 and `aborted=true`.
+
+The request ID comes from the header `X-Request-ID` of the request when it is exactly one
+value of 1 to 128 letters, digits, `.`, `_`, `:` or `-`; otherwise the kernel makes a new
+one of 32 hex digits. A caller can choose its ID, so the ID correlates log lines but proves
+nothing. Every response returns it in `X-Request-ID`, also errors and responses whose
+handler changed its headers. The error lines of a request (`a request failed`, the panic of
+a request, errors of OData and of browser sessions) and the `log` statements of its code
+carry the same `request_id`. In Go, `kernel.RequestID(ctx)` reads it from the context of a
+request.
+
+`rt serve` offers debug endpoints on an address of their own, never on the address of the
+http services, and only when asked; by default there are none:
+
+```bash
+rt serve --addr :8080 --debug-addr 127.0.0.1:6060 --pprof --metrics
+curl localhost:6060/debug/vars
+go tool pprof localhost:6060/debug/pprof/heap
+RT_DEBUG_TOKEN=$(openssl rand -hex 24) rt serve --debug-addr 10.0.0.5:6060 --metrics --tls-cert c.pem --tls-key k.pem
+curl -H "Authorization: Bearer $RT_DEBUG_TOKEN" https://10.0.0.5:6060/debug/vars
+```
+
+- `--debug-addr` is the address of the debug listener. It needs `--pprof`, `--metrics` or
+  both, and they need it; `rt serve` checks this before it opens the database or listens.
+  Invalid combinations exit with 2.
+- `--pprof` serves the profiles of `net/http/pprof` below `/debug/pprof/` (index, `profile`,
+  `trace`, `symbol` and the named profiles such as `heap` and `goroutine`). `cmdline` is left
+  out, because the command line can carry the password of `--db`.
+- `--metrics` serves the metrics at `/debug/vars` in JSON. The runtime does not use the Go
+  package `expvar`, which would publish the command line too.
+- An address that is a loopback address (`127.0.0.0/8`, `::1` or `localhost`) needs no
+  token. Every other address, also an empty host such as `:6060`, `0.0.0.0` and `::`,
+  needs a token of at least 16 characters in the environment variable `RT_DEBUG_TOKEN`;
+  there is no flag for it, so that it does not show in the list of processes. Requests send
+  it as `Authorization: Bearer <token>` and get 401 without it. With a token on a loopback
+  address the token is checked as well.
+- With `--tls-cert` and `--tls-key` the debug listener uses the same certificate. Without
+  TLS the token travels in clear text: use a token outside loopback only with TLS or in a
+  network you trust.
+- When the debug listener cannot start, `rt serve` does not start; when it fails while
+  running, both listeners stop. On shutdown both get `--shutdown-timeout`.
+
+The metrics count since the start of the process:
+
+| Field | Meaning |
+| --- | --- |
+| `uptime_seconds` | seconds since the kernel opened |
+| `goroutines` | goroutines running now |
+| `memory` | `alloc_bytes`, `sys_bytes`, `heap_objects` and `num_gc` of the Go runtime |
+| `http_requests` | per status class `1xx` to `5xx` and `other`: `count`, `duration_seconds_total`, `duration_seconds_max` |
+| `db_transactions` | `count`, `commits`, `rollbacks`, `duration_seconds_total`, `duration_seconds_max` |
+| `vm_executions` | `count`, `errors`, `duration_seconds_total`, `duration_seconds_max` |
+
+Durations are seconds as floating-point numbers, with the precision of nanoseconds. Database
+transactions are those of the sessions of code and those of the kernel itself, such as
+installations and the storage of browser sessions; a transaction of code counts once, at
+its real end, and the executions inside the transaction of the kernel count none. Executions
+are all executions of code: HTTP requests, `rt run`, behaviors of object types, OData and
+test methods; one that ends with an error, including a failed commit or a recovered panic,
+counts in `errors`. Executions the kernel refuses before they start, such as for an unknown
+tenant, do not count. Reading the memory statistics stops the program for a moment, which is
+why the endpoint is meant to be polled every few seconds at most.
+
+In Go, `k.MetricsHandler()` is the handler of the metrics and `server.Config.Debug`
+configures the debug listener. Importing `server` imports `net/http/pprof`, which registers
+its handlers, `cmdline` included, on `http.DefaultServeMux`; the server never serves that
+mux, and programs that embed the kernel should not serve it either.
 
 ## Services over OData
 
@@ -1710,7 +1784,7 @@ packages; every test method runs in a tenant of its own and leaves no rows.
 Flags may appear anywhere: `--db`, `--dry-run`, `--allow-destructive`, `--yes`, `--json`,
 `--description`, `--name`, `--lang`, `--tenant`, `-o`, `--max-asset-size`, `--max-asset-read`, `--label`,
 `--expires`, `--package`, `--incomplete`, `--user`, `--from`, `--to`, `--date`, `--admin`, `--addr`, `--tls-cert`, `--tls-key`, `--read-timeout`, `--write-timeout`,
-`--shutdown-timeout`. Exit codes: 0 success, 2 usage, 3 validation or dependency error,
+`--shutdown-timeout`, `--debug-addr`, `--pprof`, `--metrics`. Exit codes: 0 success, 2 usage, 3 validation or dependency error,
 4 destructive change or confirmation required, 5 check found discrepancies, 6 execution
 failed and was rolled back, 1 other errors.
 

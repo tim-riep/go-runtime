@@ -103,8 +103,8 @@ func (k *Kernel) metadata(ctx context.Context, g *generation, svc *model.Service
 	if err != nil {
 		var me *MetadataExtensionError
 		if errors.As(err, &me) {
-			slog.Error("an extension of the metadata failed", "service", svc.Name, "implementation", me.Implementation, "package", me.Package,
-				"reason", me.Reason)
+			slog.Error("an extension of the metadata failed", logArgs(ctx, "service", svc.Name, "implementation", me.Implementation, "package", me.Package,
+				"reason", me.Reason)...)
 		}
 		return nil, err
 	}
@@ -145,7 +145,6 @@ func (k *Kernel) serveMetadata(w http.ResponseWriter, r *http.Request, sr *servi
 	if matchesETag(r.Header.Get("If-None-Match"), etag) {
 		h.Set("OData-Version", version)
 		w.WriteHeader(http.StatusNotModified)
-		sr.entry.status = http.StatusNotModified
 		return
 	}
 	sr.writeBody(w, r, http.StatusOK, ctype, body)

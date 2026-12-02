@@ -129,15 +129,14 @@ func (k *Kernel) serveSession(w http.ResponseWriter, r *http.Request, langs map[
 	ctx := r.Context()
 	lang := httpsvc.Language(r, httpsvc.Defaults, nil, langs)
 	fail := func(status int, code string) {
-		entry.status = status
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(status)
 		body, _ := json.Marshal(map[string]string{"code": code, "message": httpText(code, lang)})
-		entry.size, _ = w.Write(body)
+		_, _ = w.Write(body)
 	}
 	internal := func(err error) {
-		slog.Error("browser session", "error", err)
+		slog.Error("browser session", logArgs(ctx, "error", err)...)
 		fail(http.StatusInternalServerError, httpsvc.CodeInternal)
 	}
 	store := authStore{k: k}
@@ -151,7 +150,7 @@ func (k *Kernel) serveSession(w http.ResponseWriter, r *http.Request, langs map[
 			internal(err)
 			return nil, false
 		}
-		entry.user = u.Name
+		entry.user = model.Some(u.Name)
 		return u, true
 	}
 	csrf := func(u *auth.User) bool {
@@ -190,7 +189,7 @@ func (k *Kernel) serveSession(w http.ResponseWriter, r *http.Request, langs map[
 			internal(err)
 			return
 		}
-		entry.user = u.Name
+		entry.user = model.Some(u.Name)
 		tenant := u.DefaultTenant
 		if t, ok := body.Tenant.Get(); ok {
 			if !slices.Contains(u.Tenants, t) {
@@ -227,13 +226,13 @@ func (k *Kernel) serveSession(w http.ResponseWriter, r *http.Request, langs map[
 		}
 		http.SetCookie(w, k.sessionCookie(id, ws.ExpiresAt))
 		u.Session = &auth.Session{Hash: ws.Hash, User: u.Name, Tenant: tenant, Language: language, CSRFToken: auth.CSRFToken(id), ExpiresAt: ws.ExpiresAt}
-		k.writeSessionInfo(w, r, u, langs, entry)
+		k.writeSessionInfo(w, r, u, langs)
 	case http.MethodGet, http.MethodHead:
 		u, ok := current()
 		if !ok {
 			return
 		}
-		k.writeSessionInfo(w, r, u, langs, entry)
+		k.writeSessionInfo(w, r, u, langs)
 	case http.MethodPatch:
 		u, ok := current()
 		if !ok || !csrf(u) || !readBody() {
@@ -266,7 +265,7 @@ func (k *Kernel) serveSession(w http.ResponseWriter, r *http.Request, langs map[
 			internal(err)
 			return
 		}
-		k.writeSessionInfo(w, r, u, langs, entry)
+		k.writeSessionInfo(w, r, u, langs)
 	case http.MethodDelete:
 		u, ok := current()
 		if !ok || !csrf(u) {
@@ -279,7 +278,6 @@ func (k *Kernel) serveSession(w http.ResponseWriter, r *http.Request, langs map[
 		c := k.sessionCookie("", time.Unix(0, 0))
 		c.MaxAge = -1
 		http.SetCookie(w, c)
-		entry.status = http.StatusNoContent
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.Header().Set("Allow", "GET, HEAD, POST, PATCH, DELETE")
@@ -295,7 +293,7 @@ func (k *Kernel) sessionCookie(id string, expires time.Time) *http.Cookie {
 		SameSite: http.SameSiteStrictMode}
 }
 
-func (k *Kernel) writeSessionInfo(w http.ResponseWriter, r *http.Request, u *auth.User, langs map[string]bool, entry *accessEntry) {
+func (k *Kernel) writeSessionInfo(w http.ResponseWriter, r *http.Request, u *auth.User, langs map[string]bool) {
 	info := SessionInfo{User: u.Name, Tenants: slices.Clone(u.Tenants), Tenant: u.Session.Tenant, CSRFToken: u.Session.CSRFToken,
 		ExpiresAt: u.Session.ExpiresAt, Languages: []SessionLanguage{}}
 	if info.Tenants == nil {
@@ -305,7 +303,7 @@ func (k *Kernel) writeSessionInfo(w http.ResponseWriter, r *http.Request, u *aut
 	info.Language = httpsvc.Language(r, httpsvc.Settings{LanguageSources: []string{model.SourceUser}}, u, langs)
 	list, err := k.Languages().List(r.Context())
 	if err != nil {
-		slog.Error("languages of a browser session", "error", err)
+		slog.Error("languages of a browser session", logArgs(r.Context(), "error", err)...)
 	}
 	for _, l := range list {
 		info.Languages = append(info.Languages, SessionLanguage{Code: l.Code, Name: l.Name})
@@ -313,9 +311,8 @@ func (k *Kernel) writeSessionInfo(w http.ResponseWriter, r *http.Request, u *aut
 	data, _ := json.Marshal(info)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	entry.status = http.StatusOK
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		entry.size, _ = w.Write(data)
+		_, _ = w.Write(data)
 	}
 }

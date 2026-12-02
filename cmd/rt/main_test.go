@@ -513,3 +513,31 @@ func TestNumberRangeCommands(t *testing.T) {
 		}
 	}
 }
+
+// TestServeDebugFlags: invalid flags of the debug endpoints fail as usage
+// errors before the database opens. It sets $RT_DEBUG_TOKEN, so it does
+// not run in parallel.
+func TestServeDebugFlags(t *testing.T) {
+	cases := []struct {
+		token    string
+		args     []string
+		contains string
+	}{
+		{"", []string{"serve", "--pprof"}, "the debug endpoints need a debug address"},
+		{"", []string{"serve", "--debug-addr", "0.0.0.0:0", "--metrics"}, "is not a loopback address and needs a token"},
+		{"short", []string{"serve", "--debug-addr", "127.0.0.1:0", "--pprof"}, "at least 16 characters"},
+		{"", []string{"serve", "--debug-addr", "127.0.0.1:0"}, "needs pprof or metrics"},
+	}
+	for _, c := range cases {
+		t.Setenv("RT_DEBUG_TOKEN", c.token)
+		t.Setenv("RT_DATABASE", "")
+		var stdout, stderr bytes.Buffer
+		code := run(context.Background(), c.args, &stdout, &stderr)
+		if code != exitUsage || !strings.Contains(stderr.String(), c.contains) {
+			t.Errorf("%v: %d %s", c.args, code, stderr.String())
+		}
+		if strings.Contains(stderr.String(), "no database") {
+			t.Errorf("%v: validated after the database: %s", c.args, stderr.String())
+		}
+	}
+}

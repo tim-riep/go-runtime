@@ -41,6 +41,7 @@ import (
 	"github.com/tim-riep/go-runtime/dialect/postgres"
 	"github.com/tim-riep/go-runtime/dialect/sqlite"
 	"github.com/tim-riep/go-runtime/internal/kernelschema"
+	"github.com/tim-riep/go-runtime/internal/obs"
 	"github.com/tim-riep/go-runtime/internal/pkgload"
 	"github.com/tim-riep/go-runtime/internal/pkgzip"
 	"github.com/tim-riep/go-runtime/internal/planner"
@@ -121,6 +122,10 @@ type Kernel struct {
 	// httpLog receives the log statements of requests; nil writes them
 	// to slog.
 	httpLog vm.LogSink
+	// metrics count requests, transactions and executions; raw is the
+	// dialect without the counting of transactions that d adds.
+	metrics *obs.Metrics
+	raw     dialect.Dialect
 	// numbers are the blocks of buffered number ranges.
 	numbers numberBuffers
 }
@@ -207,7 +212,9 @@ func New(db *sql.DB, d dialect.Dialect) *Kernel {
 
 // NewConfig is New with a configuration.
 func NewConfig(db *sql.DB, d dialect.Dialect, cfg Config) (*Kernel, error) {
-	k := &Kernel{db: db, d: d, repo: repo.New(d), target: kernelschema.Latest(), now: time.Now, maxAssetSize: model.DefaultMaxAssetSize,
+	metrics := obs.NewMetrics()
+	k := &Kernel{db: db, d: meteredDialect{Dialect: d, metrics: metrics}, raw: d, metrics: metrics, repo: repo.New(d), target: kernelschema.Latest(),
+		now: time.Now, maxAssetSize: model.DefaultMaxAssetSize,
 		natives: cfg.Natives, kernelPkgs: cfg.KernelPackages, maxFailedLogins: cfg.MaxFailedLogins,
 		maxAssetRead: cfg.MaxAssetRead, contents: newContentCache(contentCacheSize, contentCacheEntry), sources: cfg.Sources, formats: cfg.Formats,
 		objectBehaviorTimeout: cfg.ObjectBehaviorTimeout, sessions: cfg.Sessions.withDefaults(),
@@ -243,7 +250,7 @@ func (k *Kernel) Close() error {
 func (k *Kernel) DB() *sql.DB { return k.db }
 
 // Dialect returns the dialect of the database.
-func (k *Kernel) Dialect() dialect.Dialect { return k.d }
+func (k *Kernel) Dialect() dialect.Dialect { return k.raw }
 
 // SetMaxAssetSize sets the maximum size of one asset in bytes for later
 // installations and upgrades. The default is model.DefaultMaxAssetSize.

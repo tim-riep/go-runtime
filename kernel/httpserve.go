@@ -29,6 +29,7 @@ import (
 	"github.com/tim-riep/go-runtime/authorization"
 	"github.com/tim-riep/go-runtime/internal/auth"
 	"github.com/tim-riep/go-runtime/internal/httpsvc"
+	"github.com/tim-riep/go-runtime/internal/obs"
 	"github.com/tim-riep/go-runtime/internal/repo"
 	"github.com/tim-riep/go-runtime/kernelpkg/natives"
 	"github.com/tim-riep/go-runtime/model"
@@ -51,8 +52,13 @@ type httpState struct {
 // Every request reads the generations of code and activation, so
 // installations, upgrades and activations take effect without restart; a
 // request keeps the generation it started with.
+//
+// Every request gets an ID, which the response returns in the header
+// X-Request-ID and RequestID reads from the context; a well-formed ID of
+// the request is kept. Every request writes one log line "http request"
+// to slog, and the error lines of a request carry its ID as request_id.
 func (k *Kernel) HTTPHandler() http.Handler {
-	return http.HandlerFunc(k.serveHTTP)
+	return &obs.Middleware{Next: http.HandlerFunc(k.serveHTTP), Metrics: k.metrics}
 }
 
 // treeOf returns the tree of service nodes of a generation.
@@ -104,55 +110,51 @@ func (s *httpState) settingsOf(n *httpsvc.Node) httpsvc.Settings {
 	return set
 }
 
-// accessEntry is the line of the access log of a request.
+// accessEntry is what the access log of a request tells about the user,
+// the tenant, the service node and the handler, each once known.
 type accessEntry struct {
-	user, tenant, node, handler string
-	status                      int
-	size                        int
+	user, tenant, node, handler model.Optional[string]
 }
 
 func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
-	start := time.Now()
 	entry := &accessEntry{}
-	defer func() {
-		slog.Info("http request", "method", r.Method, "path", r.URL.Path, "user", entry.user, "tenant", entry.tenant, "node", entry.node,
-			"handler", entry.handler, "status", entry.status, "duration", time.Since(start), "bytes", entry.size)
-	}()
+	ctx := r.Context()
+	// Registered before recoverRequest, so the access log learns what
+	// the request learned even when it panics.
+	defer entry.publish(ctx)
 	tw := &trackingWriter{ResponseWriter: rw}
 	w := http.ResponseWriter(tw)
-	ctx := r.Context()
 	lang := model.DefaultLanguage
 	fail := func(status int, code string) {
-		entry.status = status
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if status == http.StatusServiceUnavailable {
 			w.Header().Set("Retry-After", "1")
 		}
 		w.WriteHeader(status)
 		body, _ := json.Marshal(map[string]string{"code": code, "message": httpText(code, lang)})
-		entry.size, _ = w.Write(body)
+		_, _ = w.Write(body)
 	}
-	// Registered after the access log, so the log shows the status 500.
 	defer k.recoverRequest(tw, r, entry, fail)
 	if err := k.requireInit(ctx, k.db); err != nil {
-		slog.Error("http services are not available", "error", err)
+		slog.Error("http services are not available", logArgs(ctx, "error", err)...)
 		fail(http.StatusServiceUnavailable, httpsvc.CodeUnavailable)
 		return
 	}
 	g, err := k.generation(ctx)
 	if err != nil {
-		slog.Error("loading the code", "error", err)
+		slog.Error("loading the code", logArgs(ctx, "error", err)...)
 		fail(http.StatusInternalServerError, httpsvc.CodeInternal)
 		return
 	}
 	st, err := k.activation(ctx)
 	if err != nil {
-		slog.Error("loading the activation of service nodes", "error", err)
+		slog.Error("loading the activation of service nodes", logArgs(ctx, "error", err)...)
 		fail(http.StatusInternalServerError, httpsvc.CodeInternal)
 		return
 	}
 	langs, err := k.repo.LanguageCodes(ctx, k.db)
 	if err != nil {
+		slog.Error("loading the languages", logArgs(ctx, "error", err)...)
 		fail(http.StatusInternalServerError, httpsvc.CodeInternal)
 		return
 	}
@@ -164,9 +166,9 @@ func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 		fail(http.StatusNotFound, httpsvc.CodeNotFound)
 		return
 	}
-	entry.node = node.Path
+	entry.node = model.Some(node.Path)
 	if node.Package == model.Kernel && node.Handlers()[0].Class == httpsvc.SessionHandler {
-		entry.handler = httpsvc.SessionHandler
+		entry.handler = model.Some(httpsvc.SessionHandler)
 		k.serveSession(w, r, langs, entry)
 		return
 	}
@@ -174,7 +176,7 @@ func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 
 	user, err := k.Authenticate(ctx, r, set.Authentication)
 	if err != nil && !errors.Is(err, auth.ErrInvalid) {
-		slog.Error("authentication", "error", err)
+		slog.Error("authentication", logArgs(ctx, "error", err)...)
 		fail(http.StatusInternalServerError, httpsvc.CodeInternal)
 		return
 	}
@@ -208,8 +210,8 @@ func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 	userName := model.None[string]()
 	if user != nil {
 		userName = model.Some(user.Name)
-		entry.user = user.Name
 	}
+	entry.user = userName
 	lang = httpsvc.Language(r, set, user, langs)
 	tenant, err := httpsvc.Tenant(r, set, user)
 	var he *httpsvc.Error
@@ -217,7 +219,7 @@ func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 		fail(he.Status, he.Code)
 		return
 	}
-	entry.tenant = tenant.Or("")
+	entry.tenant = tenant
 	if u, ok := userName.Get(); ok && tenant.Valid() {
 		k.noteAllAuthorizations(ctx, u, tenant.Or(""))
 	}
@@ -226,7 +228,7 @@ func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 	if user != nil && !set.Anonymous {
 		allowed, err := k.checkNode(ctx, node, user.Name, tenant.Or(""))
 		if err != nil {
-			slog.Error("checking the authorization of a request", "node", node.Path, "error", err)
+			slog.Error("checking the authorization of a request", logArgs(ctx, "node", node.Path, "error", err)...)
 			fail(http.StatusInternalServerError, httpsvc.CodeInternal)
 			return
 		}
@@ -237,14 +239,15 @@ func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	if node.Package == model.Kernel {
-		entry.handler = node.Handlers()[0].Class
-		k.serveKernelNode(w, r, &kernelRequest{g: g, st: st, node: node, rest: rest, set: set, user: user, tenant: tenant, lang: lang, entry: entry})
+		entry.handler = model.Some(node.Handlers()[0].Class)
+		k.serveKernelNode(w, r, &kernelRequest{g: g, st: st, node: node, rest: rest, set: set, user: user, tenant: tenant, lang: lang, entry: entry,
+			requestID: obs.RequestID(ctx)})
 		return
 	}
 	req := &natives.HTTPRequest{R: r, Path: node.Path, Rest: rest, Package: node.Package, MaxBody: set.MaxBodySize}
 	resp := natives.NewHTTPResponse(set.MaxResponseSize)
 	handled := false
-	opts := ExecOptions{Tenant: tenant.Or(""), Language: lang, User: userName, Timeout: set.Timeout, VM: vm.Options{Budget: set.Budget, Log: k.requestLog(node.Path)},
+	opts := ExecOptions{Tenant: tenant.Or(""), Language: lang, User: userName, Timeout: set.Timeout, VM: vm.Options{Budget: set.Budget, Log: k.requestLog(ctx, node.Path)},
 		Rollback: func() bool { return !handled || resp.Status >= 400 }}
 	err = k.executeWith(ctx, g, opts, func(ctx context.Context, m *vm.Machine) error {
 		reqV, err := m.NewNative("/TRBASE/HTTP_REQUEST", req)
@@ -256,7 +259,7 @@ func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		for _, h := range node.Handlers() {
-			entry.handler = h.Class
+			entry.handler = model.Some(h.Class)
 			req.Params = h.Parameters
 			obj, err := m.NewObject(ctx, h.Class)
 			if err != nil {
@@ -283,23 +286,23 @@ func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 		fail(http.StatusRequestEntityTooLarge, httpsvc.CodeTooLarge)
 		return
 	case errors.As(err, &le) && (le.Limit == "time limit" || le.Limit == "canceled"):
-		slog.Warn("a request exceeded its time limit", "node", node.Path, "handler", entry.handler, "error", err)
+		slog.Warn("a request exceeded its time limit", logArgs(ctx, withOptional([]any{"node", node.Path}, "handler", entry.handler), "error", err)...)
 		fail(http.StatusServiceUnavailable, httpsvc.CodeUnavailable)
 		return
 	case err != nil:
-		slog.Error("a request failed", "node", node.Path, "handler", entry.handler, "user", entry.user, "tenant", entry.tenant, "error", err)
+		args := append(withOptional([]any{"node", node.Path}, "handler", entry.handler), entry.userArgs()...)
+		slog.Error("a request failed", logArgs(ctx, append(args, "error", err)...)...)
 		fail(http.StatusInternalServerError, httpsvc.CodeInternal)
 		return
 	case !handled:
 		fail(http.StatusNotFound, httpsvc.CodeNotHandled)
 		return
 	}
-	entry.status = resp.Status
 	for name, vals := range resp.Header {
 		w.Header()[name] = vals
 	}
 	if resp.Serve != nil {
-		entry.size = int(resp.Serve(r.Context(), w))
+		resp.Serve(ctx, w)
 		return
 	}
 	if w.Header().Get("Content-Length") == "" {
@@ -307,7 +310,7 @@ func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.Status)
 	if r.Method != http.MethodHead {
-		entry.size, _ = w.Write(resp.Body.Bytes())
+		_, _ = w.Write(resp.Body.Bytes())
 	}
 }
 
@@ -327,10 +330,11 @@ func (k *Kernel) recoverRequest(tw *trackingWriter, r *http.Request, entry *acce
 	if p == http.ErrAbortHandler {
 		panic(p)
 	}
-	slog.Error("panic while serving an http request", "method", r.Method, "path", r.URL.Path, "node", entry.node, "handler", entry.handler,
-		"user", entry.user, "tenant", entry.tenant, "panic", p, "stack", string(debug.Stack()))
+	args := []any{"method", r.Method, "path", r.URL.Path}
+	args = withOptional(withOptional(args, "node", entry.node), "handler", entry.handler)
+	args = append(append(args, entry.userArgs()...), "panic", p, "stack", string(debug.Stack()))
+	slog.Error("panic while serving an http request", logArgs(r.Context(), args...)...)
 	if tw.started {
-		entry.status = http.StatusInternalServerError
 		panic(http.ErrAbortHandler)
 	}
 	// Headers a handler set, such as Content-Length or cookies, do not
@@ -376,15 +380,16 @@ func (t *trackingWriter) Flush() {
 func (t *trackingWriter) Unwrap() http.ResponseWriter { return t.ResponseWriter }
 
 // requestLog returns the sink for the log statements of a request.
-func (k *Kernel) requestLog(node string) vm.LogSink {
+func (k *Kernel) requestLog(ctx context.Context, node string) vm.LogSink {
 	if k.httpLog != nil {
 		return k.httpLog
 	}
-	return slogSink{node}
+	return slogSink{node: node, requestID: obs.RequestID(ctx)}
 }
 
-// slogSink writes log statements to slog with the service node.
-type slogSink struct{ node string }
+// slogSink writes log statements to slog with the service node and the
+// ID of the request.
+type slogSink struct{ node, requestID string }
 
 func (s slogSink) Log(level, text string) {
 	l := slog.LevelInfo
@@ -396,7 +401,11 @@ func (s slogSink) Log(level, text string) {
 	case "error":
 		l = slog.LevelError
 	}
-	slog.Log(context.Background(), l, text, "node", s.node)
+	if s.requestID == "" {
+		slog.Log(context.Background(), l, text, "node", s.node)
+		return
+	}
+	slog.Log(context.Background(), l, text, "request_id", s.requestID, "node", s.node)
 }
 
 // HTTPServiceObject is the authorization object of the kernel package

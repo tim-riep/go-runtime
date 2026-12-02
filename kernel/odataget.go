@@ -114,7 +114,6 @@ func (k *Kernel) serveRead(w http.ResponseWriter, r *http.Request, sr *serviceRe
 		if path.Nav != nil && !path.Nav.Collection && path.NavKey == nil {
 			w.Header().Set("OData-Version", "4.0")
 			w.WriteHeader(http.StatusNoContent)
-			sr.entry.status = http.StatusNoContent
 			return
 		}
 		sr.fail(w, odata.Errorf(http.StatusNotFound, odata.CodeNotFound, "the entity"))
@@ -267,7 +266,6 @@ func (k *Kernel) readEntity(w http.ResponseWriter, r *http.Request, sr *serviceR
 		if etag != "" && len(query.Expand) == 0 && matchesETag(r.Header.Get("If-None-Match"), etag) {
 			w.Header().Set("OData-Version", "4.0")
 			w.WriteHeader(http.StatusNotModified)
-			sr.entry.status = http.StatusNotModified
 			return
 		}
 	}

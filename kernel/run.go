@@ -151,7 +151,15 @@ func (k *Kernel) executeWith(ctx context.Context, g *generation, opts ExecOption
 
 // executeOn runs fn on a machine with the code of generation g and gives
 // it the execution, for the kernel to work with its transaction buffer.
+//
+// Every execution counts in the metrics of the kernel, whatever started
+// it: HTTP requests, rt run, behaviors of object types, executions in the
+// transaction of the kernel and test methods.
 func (k *Kernel) executeOn(ctx context.Context, g *generation, opts ExecOptions, fn func(ctx context.Context, m *vm.Machine, x *execution) error) (err error) {
+	start := time.Now()
+	// Registered first, so that it runs last and sees the errors of the
+	// commit, of finish and of recovered panics.
+	defer func() { k.metrics.ObserveExec(err != nil, time.Since(start)) }()
 	opts.defaults()
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()

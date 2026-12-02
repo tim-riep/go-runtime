@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"os/signal"
 	"slices"
@@ -204,7 +205,10 @@ Commands:
   serve [--addr :8080]     serve the reachable http services until SIGINT or SIGTERM
                            (--tls-cert/--tls-key, --read-timeout, --write-timeout,
                            --shutdown-timeout, --session-idle, --session-lifetime,
-                           --insecure-session-cookie for development without TLS)
+                           --insecure-session-cookie for development without TLS;
+                           --debug-addr with --pprof and/or --metrics serves debug
+                           endpoints on their own address, off by default; outside
+                           loopback they need the token in $RT_DEBUG_TOKEN)
   session list [user]      list the browser sessions of a user or of all users
   session revoke <user>    end all browser sessions of a user
   effects list             list effects of native methods that failed after their commit
@@ -267,6 +271,7 @@ type cli struct {
 	expectSHA         string
 	lockFile          string
 	serve             server.Config
+	pprof, metrics    bool
 	sessions          kernel.SessionSettings
 	subobject, year   string
 	current           string
@@ -326,6 +331,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	c.fs.DurationVar(&c.sessions.IdleTimeout, "session-idle", kernel.DefaultSessionIdleTimeout, "serve: browser sessions end after this time without use")
 	c.fs.DurationVar(&c.sessions.Lifetime, "session-lifetime", kernel.DefaultSessionLifetime, "serve: browser sessions end this long after the sign-in")
 	c.fs.BoolVar(&c.sessions.InsecureCookie, "insecure-session-cookie", false, "serve: send the session cookie without TLS, for development only")
+	c.fs.StringVar(&c.serve.Debug.Addr, "debug-addr", "", "serve: the address of the debug endpoints, e.g. 127.0.0.1:6060 (default: none)")
+	c.fs.BoolVar(&c.pprof, "pprof", false, "serve: serve the profiles of net/http/pprof at --debug-addr")
+	c.fs.BoolVar(&c.metrics, "metrics", false, "serve: serve the metrics in JSON at --debug-addr")
 	maxSize := int64(model.DefaultMaxAssetSize)
 	if env := os.Getenv("RT_MAX_ASSET_SIZE"); env != "" {
 		n, err := strconv.ParseInt(env, 10, 64)
@@ -366,6 +374,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if code, ok := c.dispatchLang(ctx, pos[0], pos[1:]); ok {
 		return code
 	}
+	if pos[0] == "serve" {
+		if err := c.serveConfig(nil).Validate(); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return exitUsage
+		}
+	}
 	if c.db == "" {
 		fmt.Fprintln(stderr, "error: no database; use --db or set RT_DATABASE")
 		return exitUsage
@@ -391,6 +405,23 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	k.SetMaxAssetRead(c.maxAssetRead)
 	return c.dispatch(ctx, k, pos[0], pos[1:])
+}
+
+// serveConfig returns the configuration of rt serve with the debug
+// endpoints of the flags and the token of $RT_DEBUG_TOKEN. Without the
+// handler of the metrics, for validation before the kernel opens, a
+// placeholder stands in for it.
+func (c *cli) serveConfig(metrics http.Handler) server.Config {
+	cfg := c.serve
+	cfg.Debug.Pprof = c.pprof
+	cfg.Debug.Token = os.Getenv("RT_DEBUG_TOKEN")
+	if c.metrics {
+		if metrics == nil {
+			metrics = http.NotFoundHandler()
+		}
+		cfg.Debug.Metrics = metrics
+	}
+	return cfg
 }
 
 // parse accepts flags before, between and after positional arguments.
@@ -540,7 +571,7 @@ func (c *cli) dispatch(ctx context.Context, k *kernel.Kernel, cmd string, args [
 		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		k.SetSessionSettings(c.sessions)
-		if err := server.Run(ctx, c.serve, k.HTTPHandler()); err != nil {
+		if err := server.Run(ctx, c.serveConfig(k.MetricsHandler()), k.HTTPHandler()); err != nil {
 			return c.fail(err)
 		}
 		return exitOK

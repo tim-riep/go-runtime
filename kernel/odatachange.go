@@ -51,7 +51,7 @@ type changeSet struct {
 // Nothing is written unless fn saves; a failed save writes nothing.
 func (k *Kernel) change(ctx context.Context, sr *serviceRequest, fn func(ctx context.Context, cs *changeSet) error) error {
 	opts := ExecOptions{Tenant: sr.tenant.Or(""), Language: sr.lang, User: model.Some(sr.user.Name), Timeout: sr.set.Timeout,
-		End: RollbackUnlessCommitted, VM: vm.Options{Budget: sr.set.Budget, Log: k.requestLog(model.ODataPath)}}
+		End: RollbackUnlessCommitted, VM: vm.Options{Budget: sr.set.Budget, Log: k.requestLog(ctx, model.ODataPath)}}
 	return k.executeOn(ctx, sr.g, opts, func(ctx context.Context, m *vm.Machine, x *execution) error {
 		cs := &changeSet{sr: sr, x: x, m: m, caller: native.CheckLocation{Kernel: "odata " + sr.svc.Name}, links: map[string]string{}}
 		return fn(ctx, cs)
@@ -447,7 +447,6 @@ func (k *Kernel) serveDelete(w http.ResponseWriter, r *http.Request, sr *service
 	}
 	w.Header().Set("OData-Version", "4.0")
 	w.WriteHeader(http.StatusNoContent)
-	sr.entry.status = http.StatusNoContent
 }
 
 // answerChange answers a change with the entity as the database has it
@@ -489,7 +488,6 @@ func (sr *serviceRequest) answerChange(w http.ResponseWriter, r *http.Request, p
 		}
 		h.Set("OData-Version", "4.0")
 		w.WriteHeader(http.StatusNoContent)
-		sr.entry.status = http.StatusNoContent
 		return
 	}
 	o := &odata.Object{}

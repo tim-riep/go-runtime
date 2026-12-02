@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/tim-riep/go-runtime/authorization"
 	"github.com/tim-riep/go-runtime/dialect"
@@ -102,6 +103,10 @@ type session struct {
 	cursors int       // cursors declared, for their names
 	saved   bool      // a commit of a test set the savepoint rt_committed
 	after   []func()
+	// began is when the transaction of the session began, for the
+	// metrics; zero when none runs and for bound executions, which run in
+	// the transaction of the kernel.
+	began time.Time
 }
 
 func (x *execution) Default() vm.Session { return x.sessions[0] }
@@ -158,7 +163,7 @@ func (s *session) begin(ctx context.Context) error {
 	if _, err := s.conn.ExecContext(ctx, begin); err != nil {
 		return err
 	}
-	s.open = true
+	s.open, s.began = true, time.Now()
 	if !s.sqlite() {
 		if _, err := s.conn.ExecContext(ctx, fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", s.x.opts.LockTimeout.Milliseconds())); err != nil {
 			return err
@@ -423,6 +428,7 @@ func (s *session) Commit(ctx context.Context) error {
 		return s.x.classify(err)
 	}
 	s.open, s.written = false, false
+	s.txEnded(true)
 	s.runAfter()
 	return nil
 }
@@ -446,7 +452,18 @@ func (s *session) Rollback(ctx context.Context) error {
 	}
 	err := s.rollback(ctx)
 	s.open, s.written = false, false
+	s.txEnded(false)
 	return err
+}
+
+// txEnded counts the end of the transaction of the session in the metrics
+// of the kernel.
+func (s *session) txEnded(committed bool) {
+	if s.began.IsZero() {
+		return
+	}
+	s.x.k.metrics.ObserveTx(committed, time.Since(s.began))
+	s.began = time.Time{}
 }
 
 // rollback ends the transaction of the session, or for a bound execution
@@ -471,6 +488,7 @@ func (s *session) discard(ctx context.Context) error {
 	}
 	err := s.rollback(ctx)
 	s.open, s.written, s.saved = false, false, false
+	s.txEnded(false)
 	return err
 }
 
@@ -480,6 +498,7 @@ func (s *session) end(ctx context.Context) {
 		_ = s.rollback(ctx)
 	}
 	s.open, s.written, s.after = false, false, nil
+	s.txEnded(false)
 }
 
 // close returns the connection of the session to the pool.
@@ -491,6 +510,7 @@ func (s *session) close() {
 	if s.open {
 		_ = s.rollback(ctx)
 		s.open = false
+		s.txEnded(false)
 	}
 	if s.own == nil {
 		s.conn = nil

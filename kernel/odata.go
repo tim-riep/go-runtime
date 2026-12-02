@@ -47,6 +47,8 @@ type kernelRequest struct {
 	tenant model.Optional[string]
 	lang   string
 	entry  *accessEntry
+	// requestID is the ID of the HTTP request; "" for calls from code.
+	requestID string
 }
 
 // serveKernelNode runs the handler of a service node of the kernel in Go.
@@ -61,8 +63,7 @@ func (k *Kernel) serveKernelNode(w http.ResponseWriter, r *http.Request, kr *ker
 
 // fail answers a request with an error in the format of OData.
 func (kr *kernelRequest) fail(w http.ResponseWriter, e *odata.Error) {
-	kr.entry.status = e.Status
-	kr.entry.size = e.Write(w, kr.lang)
+	e.Write(w, kr.lang)
 }
 
 // odataModels caches the models of the services of a generation.
@@ -114,7 +115,7 @@ func (k *Kernel) serveOData(w http.ResponseWriter, r *http.Request, kr *kernelRe
 	}
 	allowed, err := k.checkService(r.Context(), kr, svc, true)
 	if err != nil {
-		slog.Error("checking the start of a service", "service", svc.Name, "error", err)
+		slog.Error("checking the start of a service", logArgs(r.Context(), "service", svc.Name, "error", err)...)
 		kr.fail(w, odata.Errorf(http.StatusInternalServerError, odata.CodeInternal))
 		return
 	}
@@ -189,7 +190,7 @@ func (k *Kernel) serveServiceList(w http.ResponseWriter, r *http.Request, kr *ke
 		}
 		ok, err := k.checkService(r.Context(), kr, svc, false)
 		if err != nil {
-			slog.Error("checking the start of a service", "service", name, "error", err)
+			slog.Error("checking the start of a service", logArgs(r.Context(), "service", name, "error", err)...)
 			kr.fail(w, odata.Errorf(http.StatusInternalServerError, odata.CodeInternal))
 			return
 		}
@@ -204,7 +205,7 @@ func (k *Kernel) serveServiceList(w http.ResponseWriter, r *http.Request, kr *ke
 func (kr *kernelRequest) writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
-		slog.Error("encoding a response", "error", err)
+		slog.Error("encoding a response", logArgs(r.Context(), "error", err)...)
 		kr.fail(w, odata.Errorf(http.StatusInternalServerError, odata.CodeInternal))
 		return
 	}
@@ -219,8 +220,7 @@ func (kr *kernelRequest) writeBody(w http.ResponseWriter, r *http.Request, statu
 	h.Set("Content-Language", kr.lang)
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
-	kr.entry.status = status
 	if r.Method != http.MethodHead {
-		kr.entry.size, _ = w.Write(body)
+		_, _ = w.Write(body)
 	}
 }

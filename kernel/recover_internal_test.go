@@ -39,11 +39,10 @@ func TestRecoverRequest(t *testing.T) {
 		tw := &trackingWriter{ResponseWriter: rw}
 		w := http.ResponseWriter(tw)
 		fail := func(status int, code string) {
-			entry.status = status
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(status)
 			body, _ := json.Marshal(map[string]string{"code": code, "message": httpText(code, model.DefaultLanguage)})
-			entry.size, _ = w.Write(body)
+			_, _ = w.Write(body)
 		}
 		defer k.recoverRequest(tw, r, entry, fail)
 		switch r.URL.Path {

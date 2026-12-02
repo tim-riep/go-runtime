@@ -74,7 +74,8 @@ func (k *Kernel) serveService(w http.ResponseWriter, r *http.Request, sr *servic
 
 // internal answers with an internal error and logs it.
 func (kr *kernelRequest) internal(w http.ResponseWriter, what string, err error) {
-	slog.Error(what, "node", kr.node.Path, "user", kr.entry.user, "tenant", kr.entry.tenant, "error", err)
+	args := append([]any{"node", kr.node.Path}, kr.entry.userArgs()...)
+	slog.Error(what, withRequestID(kr.requestID, append(args, "error", err)...)...)
 	kr.fail(w, odata.Errorf(http.StatusInternalServerError, odata.CodeInternal))
 }
 

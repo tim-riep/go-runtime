@@ -123,7 +123,7 @@ func (k *Kernel) runObjectBehaviors(ctx context.Context, q dialect.Querier, cur,
 	call := func(t *model.ObjectType, method string, arg json.RawMessage) (json.RawMessage, error) {
 		class, _ := t.Behavior.Get()
 		opts := ExecOptions{Language: model.DefaultLanguage, ReadOnly: true, End: RollbackUnlessCommitted, Timeout: timeout,
-			VM: vm.Options{Log: k.requestLog("object type " + t.Name)}, bound: q}
+			VM: vm.Options{Log: k.requestLog(ctx, "object type "+t.Name)}, bound: q}
 		var out json.RawMessage
 		var invalidated []string
 		err := k.executeOn(ctx, g, opts, func(ctx context.Context, m *vm.Machine, x *execution) error {
