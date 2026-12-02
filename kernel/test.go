@@ -98,8 +98,15 @@ func (k *Kernel) Test(ctx context.Context, id model.PackageID, dir *model.Packag
 		return nil, err
 	}
 	phys := schema.Physical()
-	cache := newSheets(schema)
-	wrap := func(ctx context.Context, vo vm.Options, run func(vm.Options) error) (err error) {
+	return testrun.RunEach(ctx, image, string(id), opts.VM, k.testWrap(phys, schema, newSheets(schema), opts))
+}
+
+// testWrap returns the boundary of one test method: it creates the test
+// tenant, runs the method in an execution of its own and then discards
+// the sessions and deletes the tenant, also after a panic, which ends the
+// method with *rterr.Internal.
+func (k *Kernel) testWrap(phys *model.Physical, schema *model.Schema, cache *sheets, opts ExecOptions) testrun.Wrap {
+	return func(ctx context.Context, vo vm.Options, run func(vm.Options) error) (err error) {
 		tenant, err := k.testTenant(ctx)
 		if err != nil {
 			return err
@@ -107,7 +114,9 @@ func (k *Kernel) Test(ctx context.Context, id model.PackageID, dir *model.Packag
 		x := &execution{k: k, d: k.d, phys: phys, schema: schema, sheets: cache, ctx: ctx, tenant: tenant, opts: opts, test: true}
 		x.sessions = []*session{{x: x, n: 1}}
 		// Deferred, so that a panic in run still discards the sessions and
-		// deletes the test tenant.
+		// deletes the test tenant. recoverExecution is deferred after it and
+		// so runs before it: the panic is an error by then, which this
+		// joins with the errors of finishing.
 		defer func() {
 			err = errors.Join(err, x.finish(err))
 			if _, derr := k.Tenants().Delete(context.Background(), tenant, Options{Confirm: true}); derr != nil {
@@ -124,7 +133,6 @@ func (k *Kernel) Test(ctx context.Context, id model.PackageID, dir *model.Packag
 		vo.Entities = &entityStore{x: x}
 		return run(vo)
 	}
-	return testrun.RunEach(ctx, image, string(id), opts.VM, wrap)
 }
 
 // testTenant creates a tenant TEST_<random> for one test method.
