@@ -152,7 +152,7 @@ func TestHeadingAnchor(t *testing.T) {
 		{"The node /trfin/reports", "the-node-trfinreports"},
 		{"`rt serve`: HTTP services", "rt-serve-http-services"},
 		{"Users and signing in", "users-and-signing-in"},
-		{"Größen und Maße", "größen-und-maße"},
+		{"Café menu", "café-menu"},
 		{"snake_case names", "snake_case-names"},
 		{"A [link](x.md) inside", "a-link-inside"},
 		{"Version 1.2 (beta)", "version-12-beta"},
