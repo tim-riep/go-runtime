@@ -1,0 +1,12 @@
+{
+  "name": "/TRENT/ITEMS",
+  "tenantSpecific": true,
+  "dataClass": "configuration",
+  "fields": [
+    { "name": "ID", "domain": "/TRENT/ID" },
+    { "name": "ITEM_NO", "domain": "/TRENT/NO" },
+    { "name": "TEXT", "domain": "/TRENT/TEXT" }
+  ],
+  "primaryKey": ["ID", "ITEM_NO"],
+  "foreignKeys": [{ "name": "ORDER", "table": "/TRENT/ORDERS", "fields": [{ "field": "ID", "references": "ID" }] }]
+}

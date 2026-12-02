@@ -1,0 +1,5 @@
+{
+  "name": "/TRENT/COUNT",
+  "texts": { "en": { "label": "Count" } },
+  "components": [{ "name": "N", "domain": "/TRENT/NO", "notNull": true }]
+}

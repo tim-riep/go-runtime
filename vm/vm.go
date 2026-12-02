@@ -498,7 +498,8 @@ func (m *Machine) exec(fn *LinkedFunc, me Value, args []Value, cl *Closure) (res
 					break
 				}
 				if a == -1<<63 && b == -1 {
-					ok = false
+					// The quotient does not fit; the remainder is 0.
+					ok = op == MOD_I4 || op == MOD_I8
 					break
 				}
 				if op == DIV_I4 || op == DIV_I8 {

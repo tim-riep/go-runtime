@@ -1,0 +1,80 @@
+# Entity statements on /TRENT/ORDER for the tests of the VM.
+public class /TRENT/API
+
+  public static method CREATE(id: STRING, note: STRING?) returns /TRBASE/ENTITY_RESULT
+    var order: new of /TRENT/ORDERS
+    order.LINK = "o1"
+    order.ID = id
+    order.NOTE = note
+    order.STATUS = ""
+    var item: new of /TRENT/ITEMS
+    item.PARENT_LINK = "o1"
+    item.ITEM_NO = 1
+    item.TEXT = null
+    modify business object /TRENT/ORDER
+      create /TRENT/ORDERS fields (ID, NOTE, STATUS) from [order]
+      create /TRENT/ITEMS by parent fields (ITEM_NO, TEXT) from [item]
+      result created
+    end
+    return created
+  end
+
+  public static method CHANGE(id: STRING) returns array of /TRENT/ORDERS
+    var row: /TRENT/ORDERS
+    row.ID = id
+    row.NOTE = ""
+    var key: key of /TRENT/ORDERS
+    key.ID = id
+    var item: key of /TRENT/ITEMS
+    item.ID = id
+    item.ITEM_NO = 1
+    var reason: /TRENT/REASON
+    reason.TEXT = "done"
+    modify business object /TRENT/ORDER
+      update /TRENT/ORDERS fields (NOTE) from [row]
+      execute /TRENT/ORDERS.CLOSE keys [key] parameter reason into closed
+      delete /TRENT/ITEMS keys [item]
+    end
+    return closed
+  end
+
+  public static method COUNT() returns INT4
+    modify business object /TRENT/ORDER
+      execute /TRENT/ORDERS.COUNT into count
+    end
+    return count.N
+  end
+
+  public static method READ(id: STRING) returns array of STRING
+    var key: key of /TRENT/ORDERS
+    key.ID = id
+    var out: array of STRING = []
+    var rows = read business object /TRENT/ORDER
+      /TRENT/ORDERS fields (NOTE) keys [key]
+    end
+    for row in rows
+      out.APPEND("{row.ID}:{row.NOTE default "null"}")
+    end
+    var items = read business object /TRENT/ORDER
+      /TRENT/ITEMS by parent fields all keys [key]
+    end
+    for item in items
+      out.APPEND("{item.ID}/{item.ITEM_NO}:{item.TEXT default "null"}")
+    end
+    return out
+  end
+
+  public static method SAVE() returns /TRBASE/ENTITY_RESULT
+    commit business objects result saved
+    return saved
+  end
+
+  public static method SAVE_OR_RAISE()
+    commit business objects
+  end
+
+  public static method DISCARD()
+    rollback business objects
+  end
+
+end

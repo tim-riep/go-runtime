@@ -1,0 +1,17 @@
+{
+  "name": "/TRENT/ORDER",
+  "description": { "en": "Order" },
+  "dataClass": "configuration",
+  "root": "/TRENT/ORDERS",
+  "behaviorClass": "/TRENT/ORDER_BEHAVIOR",
+  "entities": {
+    "/TRENT/ORDERS": {
+      "operations": ["create", "update", "delete"],
+      "actions": [
+        { "name": "CLOSE", "parameter": "/TRENT/REASON", "result": "self" },
+        { "name": "COUNT", "instance": false, "result": "/TRENT/COUNT" }
+      ]
+    },
+    "/TRENT/ITEMS": { "parent": "/TRENT/ORDERS", "foreignKey": "ORDER", "operations": ["create", "update", "delete"] }
+  }
+}

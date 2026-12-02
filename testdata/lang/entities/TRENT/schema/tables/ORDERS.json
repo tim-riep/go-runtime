@@ -1,0 +1,11 @@
+{
+  "name": "/TRENT/ORDERS",
+  "tenantSpecific": true,
+  "dataClass": "configuration",
+  "fields": [
+    { "name": "ID", "domain": "/TRENT/ID" },
+    { "name": "NOTE", "domain": "/TRENT/TEXT" },
+    { "name": "STATUS", "domain": "/TRENT/TEXT", "notNull": true }
+  ],
+  "primaryKey": ["ID"]
+}

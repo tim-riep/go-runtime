@@ -1,0 +1,5 @@
+{
+  "name": "/TRENT/REASON",
+  "texts": { "en": { "label": "Reason" } },
+  "components": [{ "name": "TEXT", "domain": "/TRENT/TEXT" }]
+}

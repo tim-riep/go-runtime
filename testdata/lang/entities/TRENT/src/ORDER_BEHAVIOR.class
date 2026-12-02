@@ -1,0 +1,13 @@
+# The behavior of /TRENT/ORDER; the tests replace the transaction buffer,
+# so its actions never run.
+public class /TRENT/ORDER_BEHAVIOR
+
+  public method CLOSE(keys: array of key of /TRENT/ORDERS, parameter: /TRENT/REASON, response: /TRBASE/ENTITY_RESPONSE)
+  end
+
+  public method COUNT(response: /TRBASE/ENTITY_RESPONSE) returns /TRENT/COUNT
+    var out: /TRENT/COUNT
+    return out
+  end
+
+end
