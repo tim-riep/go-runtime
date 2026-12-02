@@ -1846,6 +1846,12 @@ and the check for banned terms described below.
   that does not start with the Apache 2.0 header (any year in the copyright line) followed by
   an empty line. Hidden directories, `testdata`, `node_modules` and `dist` are skipped. It runs
   with the other tests.
+- **Markdown links.** `TestMarkdownLinks` in `internal/testutil` fails for every relative link
+  of a `.md` file whose file does not exist or, into a Markdown file, whose anchor names no
+  heading. Anchors follow GitHub's rules; links and headings inside fenced code blocks and
+  code spans are ignored, and links with a scheme are not checked. All broken links are
+  reported together as `file:line: target`. The same directories are skipped as for the
+  license headers.
 - **staticcheck.** `make lint` runs
   `go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...` (with `GOTOOLCHAIN=auto` when the
   pinned version needs a newer Go than `go.mod`). `staticcheck.conf` keeps the default checks
