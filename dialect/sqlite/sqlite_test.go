@@ -130,6 +130,13 @@ func TestConvert(t *testing.T) {
 		{&model.Domain{Type: model.Date}, &model.Domain{Type: model.Timestamp}, `"C" || 'T00:00:00.000000Z'`},
 		{&model.Domain{Type: model.Timestamp}, &model.Domain{Type: model.Date}, `substr("C", 1, 10)`},
 		{&model.Domain{Type: model.String}, &model.Domain{Type: model.Char, Length: 3}, `"C"`},
+		{&model.Domain{Type: model.Int4}, &model.Domain{Type: model.String}, `CAST("C" AS TEXT)`},
+		{dec(5, 0), &model.Domain{Type: model.String}, `CAST("C" AS TEXT)`},
+		{dec(5, 2), &model.Domain{Type: model.Char, Length: 10},
+			`CASE WHEN "C" < 0 THEN '-' ELSE '' END || (abs("C") / 100) || '.' || substr('00' || (abs("C") % 100), -2)`},
+		{&model.Domain{Type: model.Bool}, &model.Domain{Type: model.String}, `CASE "C" WHEN 1 THEN 'true' WHEN 0 THEN 'false' END`},
+		{&model.Domain{Type: model.Timestamp}, &model.Domain{Type: model.String}, `"C"`},
+		{&model.Domain{Type: model.UUID}, &model.Domain{Type: model.Char, Length: 36}, `"C"`},
 	}
 	for _, c := range cases {
 		if got := convert(`"C"`, c.from, c.to); got != c.want {

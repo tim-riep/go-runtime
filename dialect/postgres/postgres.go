@@ -297,12 +297,18 @@ func (d *Dialect) PlanChanges(cur, want *model.Physical, changes []plan.Change) 
 }
 
 // using returns the expression that converts a column to a new base type.
-// Strings are converted to TEXT, and the assignment to the column type
-// then fails for values that are too long instead of truncating them as
-// an explicit cast to VARCHAR would. Dates and timestamps convert in UTC,
-// independent of the time zone of the session.
+// The planner admits only base type changes that model.BaseType.ConvertsTo
+// allows. Strings are converted to TEXT, and the assignment to the column
+// type then fails for values that are too long instead of truncating them
+// as an explicit cast to VARCHAR would. Dates and timestamps become their
+// canonical text and convert into each other in UTC, independent of the
+// time zone and date style of the session.
 func using(col string, from, to model.BaseType, typ string) string {
 	switch {
+	case to.IsString() && from == model.Date:
+		return "to_char(" + col + ", 'YYYY-MM-DD')"
+	case to.IsString() && from == model.Timestamp:
+		return "to_char(" + col + ` AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
 	case to.IsString():
 		return col + "::TEXT"
 	case from == model.Date && to == model.Timestamp:

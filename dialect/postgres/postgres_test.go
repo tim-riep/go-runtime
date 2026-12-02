@@ -115,6 +115,11 @@ func TestAlterTypeUsing(t *testing.T) {
 		{alterSchema(model.Date, 0), alterSchema(model.Timestamp, 0),
 			`ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE TIMESTAMPTZ USING ("V"::TIMESTAMP AT TIME ZONE 'UTC')`},
 		{alterSchema(model.Timestamp, 0), alterSchema(model.Date, 0), `ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE DATE USING ("V" AT TIME ZONE 'UTC')::DATE`},
+		{alterSchema(model.Dec, 5), alterSchema(model.String, 0), `ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE TEXT COLLATE "C" USING "V"::TEXT`},
+		{alterSchema(model.Date, 0), alterSchema(model.String, 0),
+			`ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE TEXT COLLATE "C" USING to_char("V", 'YYYY-MM-DD')`},
+		{alterSchema(model.Timestamp, 0), alterSchema(model.Char, 27),
+			`ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE VARCHAR(27) COLLATE "C" USING to_char("V" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`},
 	} {
 		p, err := planner.Build(d, plan.Upgrade, c.from, c.to, nil)
 		if err != nil {

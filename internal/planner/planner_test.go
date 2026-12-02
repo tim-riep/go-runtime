@@ -16,6 +16,7 @@ package planner
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tim-riep/go-runtime/dialect"
@@ -25,6 +26,7 @@ import (
 	"github.com/tim-riep/go-runtime/internal/validate"
 	"github.com/tim-riep/go-runtime/model"
 	"github.com/tim-riep/go-runtime/plan"
+	"github.com/tim-riep/go-runtime/rterr"
 )
 
 var dialects = []dialect.Dialect{sqlite.New(), postgres.New()}
@@ -194,5 +196,33 @@ func TestDataElementChanges(t *testing.T) {
 	}
 	if n != 4 { // NAME of /TRDEMOFIN/COMPANIES, /TRDEMOFIN/COMPANIES_ARCHIVE, /TRDEMOFIN/CONTACTS and /TRDEMOFIN/COUNTRIES
 		t.Fatalf("expected a type change per field, got %v", p.Changes)
+	}
+}
+
+// TestTypeChangeRejected checks that a base type change whose values do not
+// convert fails the plan with an error per field at the domain's type.
+func TestTypeChangeRejected(t *testing.T) {
+	_, installed, _, _ := schemas(t)
+	want := installed.Clone()
+	want.Domains["/TRBASE/NAME"].Type = model.Int8
+	want.Domains["/TRBASE/NAME"].Length = 0
+	for _, d := range dialects {
+		_, err := Build(d, plan.Upgrade, installed, want, nil)
+		errs := rterr.All[*rterr.ValidationError](err)
+		if len(errs) != 8 { // every field of the domain or of its data element
+			t.Fatalf("%s: %v", d.Name(), err)
+		}
+		for _, e := range errs {
+			if e.Code != rterr.CodeTypeChange || e.Location.Package != "TRBASE" || e.Location.Pointer != "/type" ||
+				!strings.Contains(e.Message, "cannot change from CHAR(80) to INT8") {
+				t.Errorf("%s: %+v", d.Name(), e)
+			}
+		}
+	}
+	// A change into text converts.
+	want = installed.Clone()
+	want.Domains["/TRDEMOFIN/ACCOUNT_NO"].Type = model.String
+	if _, err := Build(sqlite.New(), plan.Upgrade, installed, want, nil); err != nil {
+		t.Fatal(err)
 	}
 }

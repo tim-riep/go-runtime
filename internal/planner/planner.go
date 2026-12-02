@@ -16,17 +16,25 @@
 package planner
 
 import (
+	"fmt"
+
 	"github.com/tim-riep/go-runtime/dialect"
 	"github.com/tim-riep/go-runtime/internal/diff"
 	"github.com/tim-riep/go-runtime/model"
 	"github.com/tim-riep/go-runtime/plan"
+	"github.com/tim-riep/go-runtime/rterr"
 )
 
 // Build compares cur and want and lets the dialect turn the changes into
-// statements. Both schemas must be valid.
+// statements. Both schemas must be valid. A change of the base type of a
+// field that cannot convert the stored values is rejected.
 func Build(d dialect.Dialect, op plan.Operation, cur, want *model.Schema, pkgs []plan.PackageChange) (*plan.Plan, error) {
 	changes := diff.Diff(cur, want)
-	steps, err := d.PlanChanges(cur.Physical(), want.Physical(), changes)
+	cp, wp := cur.Physical(), want.Physical()
+	if err := checkTypeChanges(cp, wp, changes); err != nil {
+		return nil, err
+	}
+	steps, err := d.PlanChanges(cp, wp, changes)
 	if err != nil {
 		return nil, err
 	}
@@ -34,4 +42,26 @@ func Build(d dialect.Dialect, op plan.Operation, cur, want *model.Schema, pkgs [
 		changes = []plan.Change{}
 	}
 	return &plan.Plan{Operation: op, Dialect: d.Name(), Packages: pkgs, Changes: changes, Steps: steps}, nil
+}
+
+// checkTypeChanges reports every column whose base type changes in a way
+// that model.BaseType.ConvertsTo rejects. The databases would convert such
+// values differently or not at all.
+func checkTypeChanges(cur, want *model.Physical, changes []plan.Change) error {
+	var errs rterr.List
+	for _, ch := range changes {
+		if ch.Kind != plan.AlterType {
+			continue
+		}
+		cd := cur.Domain(cur.Tables[ch.Table].Field(ch.Column))
+		wd := want.Domain(want.Tables[ch.Table].Field(ch.Column))
+		if cd.Type.ConvertsTo(wd.Type) {
+			continue
+		}
+		errs = append(errs, &rterr.ValidationError{Code: rterr.CodeTypeChange, Location: wd.Src.At("/type"),
+			Object: "table " + ch.Table,
+			Message: fmt.Sprintf("field %s cannot change from %s to %s: the stored values do not convert; "+
+				"add a new field instead", ch.Column, cd.TypeString(), wd.TypeString())})
+	}
+	return errs.Err()
 }

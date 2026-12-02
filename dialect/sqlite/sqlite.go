@@ -302,27 +302,53 @@ func (d *Dialect) rebuild(cur, want *model.Physical, c, w *model.Table) ([]strin
 }
 
 // convert returns the expression copying a column from domain from to
-// domain to. Values of the other base types keep their storage, and the
-// checks of the new table reject those that do not fit.
+// domain to. The planner admits only base type changes that
+// model.BaseType.ConvertsTo allows; the checks of the new table reject the
+// converted values that do not fit.
 //
 // INT4, INT8 and DEC are stored as integers scaled by the number of
 // decimals, so a change between them, including a change of the DEC scale,
 // rescales the value. Reducing the scale rounds half away from zero, as
 // PostgreSQL does and as the language rounds with as. DATE becomes the
-// timestamp of midnight UTC, and TIMESTAMP becomes its date in UTC.
+// timestamp of midnight UTC, and TIMESTAMP becomes its date in UTC. A
+// change to a string writes the canonical text of the value; STRICT tables
+// would otherwise turn the stored integers into their digits.
 func convert(col string, from, to *model.Domain) string {
 	switch {
-	case numeric(from.Type) && numeric(to.Type):
+	case from.Type == to.Type && from.Type != model.Dec:
+		return col
+	case from.Type.IsNumeric() && to.Type.IsNumeric():
 		return rescale(col, scale(from), scale(to))
 	case from.Type == model.Date && to.Type == model.Timestamp:
 		return col + " || 'T00:00:00.000000Z'"
 	case from.Type == model.Timestamp && to.Type == model.Date:
 		return "substr(" + col + ", 1, 10)"
+	case to.Type.IsString():
+		return text(col, from)
 	}
 	return col
 }
 
-func numeric(t model.BaseType) bool { return t == model.Int4 || t == model.Int8 || t == model.Dec }
+// text returns the expression for the canonical text of a column of domain
+// d. CHAR, STRING, DATE, TIMESTAMP and UUID are stored in it already.
+func text(col string, d *model.Domain) string {
+	switch d.Type {
+	case model.Int4, model.Int8:
+		return "CAST(" + col + " AS TEXT)"
+	case model.Dec:
+		if d.Decimals == 0 {
+			return "CAST(" + col + " AS TEXT)"
+		}
+		// The integer part, then the fraction padded with zeros. DEC has
+		// at most 18 digits, so abs cannot overflow.
+		div := "1" + strings.Repeat("0", d.Decimals)
+		return fmt.Sprintf("CASE WHEN %[1]s < 0 THEN '-' ELSE '' END || (abs(%[1]s) / %[2]s) || '.' || substr('%[3]s' || (abs(%[1]s) %% %[2]s), -%[4]d)",
+			col, div, strings.Repeat("0", d.Decimals), d.Decimals)
+	case model.Bool:
+		return "CASE " + col + " WHEN 1 THEN 'true' WHEN 0 THEN 'false' END"
+	}
+	return col
+}
 
 func scale(d *model.Domain) int {
 	if d.Type == model.Dec {

@@ -20,7 +20,9 @@ import (
 	"testing"
 
 	"github.com/tim-riep/go-runtime/dialect"
+	"github.com/tim-riep/go-runtime/internal/planner"
 	"github.com/tim-riep/go-runtime/model"
+	"github.com/tim-riep/go-runtime/plan"
 	"github.com/tim-riep/go-runtime/rterr"
 )
 
@@ -563,6 +565,7 @@ type typeChange struct {
 	values   []string      // canonical values of the old type
 	want     []string      // canonical values of the new type, nil if the change fails
 	fails    rterr.ViolationKind
+	rejected bool // the planner rejects the change
 }
 
 // baseTypeChange changes the base type of columns with rows. The values
@@ -570,15 +573,13 @@ type typeChange struct {
 // fail the same way.
 func baseTypeChange(e *Env) {
 	cases := map[string]typeChange{
-		"INT4 to INT8":           {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Int8, 0, 0), values: []string{"12", "-5"}, want: []string{"12", "-5"}},
-		"INT4 to DEC":            {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Dec, 10, 2), values: []string{"12", "-5"}, want: []string{"12.00", "-5.00"}},
-		"INT8 to DEC too long":   {from: Dom("V", model.Int8, 0, 0), to: Dom("V", model.Dec, 5, 2), values: []string{"1000"}, fails: rterr.ViolationCheck},
-		"DEC to INT8":            {from: Dom("V", model.Dec, 5, 2), to: Dom("V", model.Int8, 0, 0), values: []string{"12.34", "-12.50", "0.50", "999.99"}, want: []string{"12", "-13", "1", "1000"}},
-		"DEC to INT4":            {from: Dom("V", model.Dec, 4, 0), to: Dom("V", model.Int4, 0, 0), values: []string{"9999"}, want: []string{"9999"}},
-		"DEC scale overflow":     {from: Dom("V", model.Dec, 18, 0), to: Dom("V", model.Dec, 18, 1), values: []string{"999999999999999999"}, fails: rterr.ViolationCheck},
-		"CHAR to INT4":           {from: Dom("V", model.Char, 5, 0), to: Dom("V", model.Int4, 0, 0), values: []string{"12", "-7"}, want: []string{"12", "-7"}},
-		"CHAR to INT4 no number": {from: Dom("V", model.Char, 5, 0), to: Dom("V", model.Int4, 0, 0), values: []string{"x"}, fails: rterr.ViolationCheck},
-		"DEC to DEC scale":       {from: Dom("V", model.Dec, 5, 0), to: Dom("V", model.Dec, 7, 2), values: []string{"12"}, want: []string{"12.00"}},
+		"INT4 to INT8":         {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Int8, 0, 0), values: []string{"12", "-5"}, want: []string{"12", "-5"}},
+		"INT4 to DEC":          {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Dec, 10, 2), values: []string{"12", "-5"}, want: []string{"12.00", "-5.00"}},
+		"INT8 to DEC too long": {from: Dom("V", model.Int8, 0, 0), to: Dom("V", model.Dec, 5, 2), values: []string{"1000"}, fails: rterr.ViolationCheck},
+		"DEC to INT8":          {from: Dom("V", model.Dec, 5, 2), to: Dom("V", model.Int8, 0, 0), values: []string{"12.34", "-12.50", "0.50", "999.99"}, want: []string{"12", "-13", "1", "1000"}},
+		"DEC to INT4":          {from: Dom("V", model.Dec, 4, 0), to: Dom("V", model.Int4, 0, 0), values: []string{"9999"}, want: []string{"9999"}},
+		"DEC scale overflow":   {from: Dom("V", model.Dec, 18, 0), to: Dom("V", model.Dec, 18, 1), values: []string{"999999999999999999"}, fails: rterr.ViolationCheck},
+		"DEC to DEC scale":     {from: Dom("V", model.Dec, 5, 0), to: Dom("V", model.Dec, 7, 2), values: []string{"12"}, want: []string{"12.00"}},
 		"INT4 with default to DEC": {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Dec, 10, 2), def: model.ValueDefault("7"),
 			values: []string{"12"}, want: []string{"12.00"}},
 		"CHAR to STRING":          {from: Dom("V", model.Char, 5, 0), to: Dom("V", model.String, 0, 0), values: []string{"äöü", ""}, want: []string{"äöü", ""}},
@@ -588,6 +589,34 @@ func baseTypeChange(e *Env) {
 			want: []string{"2026-01-02T00:00:00.000000Z"}},
 		"TIMESTAMP to DATE": {from: Dom("V", model.Timestamp, 0, 0), to: Dom("V", model.Date, 0, 0), values: []string{"2026-01-02T23:30:00.000000Z"},
 			want: []string{"2026-01-02"}},
+		"INT4 to STRING": {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.String, 0, 0), values: []string{"1234", "-5", "0"},
+			want: []string{"1234", "-5", "0"}},
+		"INT8 to CHAR too long": {from: Dom("V", model.Int8, 0, 0), to: Dom("V", model.Char, 3, 0), values: []string{"1234"}, fails: rterr.ViolationCheck},
+		"DEC to STRING": {from: Dom("V", model.Dec, 5, 2), to: Dom("V", model.String, 0, 0), values: []string{"12.34", "-12.30", "0.05", "-0.05", "0.00", "999.99"},
+			want: []string{"12.34", "-12.30", "0.05", "-0.05", "0.00", "999.99"}},
+		"DEC to CHAR": {from: Dom("V", model.Dec, 18, 3), to: Dom("V", model.Char, 20, 0), values: []string{"123456789012345.678", "-123456789012345.678", "-0.001"},
+			want: []string{"123456789012345.678", "-123456789012345.678", "-0.001"}},
+		"DEC without decimals to STRING": {from: Dom("V", model.Dec, 5, 0), to: Dom("V", model.String, 0, 0), values: []string{"12", "-7"}, want: []string{"12", "-7"}},
+		"DEC to CHAR too long":           {from: Dom("V", model.Dec, 5, 2), to: Dom("V", model.Char, 4, 0), values: []string{"12.34"}, fails: rterr.ViolationCheck},
+		"BOOL to STRING":                 {from: Dom("V", model.Bool, 0, 0), to: Dom("V", model.String, 0, 0), values: []string{"true", "false"}, want: []string{"true", "false"}},
+		"DATE to STRING": {from: Dom("V", model.Date, 0, 0), to: Dom("V", model.String, 0, 0), values: []string{"2026-01-02", "0001-01-01"},
+			want: []string{"2026-01-02", "0001-01-01"}},
+		"TIMESTAMP to CHAR": {from: Dom("V", model.Timestamp, 0, 0), to: Dom("V", model.Char, 27, 0),
+			values: []string{"2026-01-02T23:30:00.000000Z", "0001-01-01T00:00:00.000001Z"},
+			want:   []string{"2026-01-02T23:30:00.000000Z", "0001-01-01T00:00:00.000001Z"}},
+		"UUID to CHAR": {from: Dom("V", model.UUID, 0, 0), to: Dom("V", model.Char, 36, 0), values: []string{"0f8fad5b-d9cb-469f-a165-70867728950e"},
+			want: []string{"0f8fad5b-d9cb-469f-a165-70867728950e"}},
+		"CHAR to INT4":      {from: Dom("V", model.Char, 5, 0), to: Dom("V", model.Int4, 0, 0), rejected: true},
+		"STRING to DEC":     {from: Dom("V", model.String, 0, 0), to: Dom("V", model.Dec, 10, 2), rejected: true},
+		"STRING to BOOL":    {from: Dom("V", model.String, 0, 0), to: Dom("V", model.Bool, 0, 0), rejected: true},
+		"STRING to DATE":    {from: Dom("V", model.String, 0, 0), to: Dom("V", model.Date, 0, 0), rejected: true},
+		"CHAR to UUID":      {from: Dom("V", model.Char, 36, 0), to: Dom("V", model.UUID, 0, 0), rejected: true},
+		"BOOL to INT4":      {from: Dom("V", model.Bool, 0, 0), to: Dom("V", model.Int4, 0, 0), rejected: true},
+		"INT4 to BOOL":      {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Bool, 0, 0), rejected: true},
+		"DATE to INT8":      {from: Dom("V", model.Date, 0, 0), to: Dom("V", model.Int8, 0, 0), rejected: true},
+		"BLOB to STRING":    {from: Dom("V", model.Blob, 0, 0), to: Dom("V", model.String, 0, 0), rejected: true},
+		"STRING to BLOB":    {from: Dom("V", model.String, 0, 0), to: Dom("V", model.Blob, 0, 0), rejected: true},
+		"TIMESTAMP to INT8": {from: Dom("V", model.Timestamp, 0, 0), to: Dom("V", model.Int8, 0, 0), rejected: true},
 	}
 	for name, c := range cases {
 		e.T.Run(name, func(t *testing.T) {
@@ -608,6 +637,13 @@ func baseTypeChange(e *Env) {
 			}
 			from, to := *c.from, *c.to
 			e.MustApply(s(&from))
+			if c.rejected {
+				_, err := planner.Build(e.D, plan.Upgrade, e.Schema, s(&to), nil)
+				if errs := rterr.All[*rterr.ValidationError](err); len(errs) != 1 || errs[0].Code != rterr.CodeTypeChange {
+					t.Fatalf("planning %s: got %v, want a %s error", name, err, rterr.CodeTypeChange)
+				}
+				return
+			}
 			for i, v := range c.values {
 				e.MustInsert(TableMain, "ID", i+1, "V", v)
 			}

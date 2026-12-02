@@ -175,6 +175,31 @@ func (d *Domain) AllowsEmpty() bool { return d.AllowEmpty.Or(true) }
 // IsString reports whether the type holds character strings.
 func (t BaseType) IsString() bool { return t == Char || t == String }
 
+// IsNumeric reports whether the type holds numbers: INT4, INT8 and DEC.
+func (t BaseType) IsNumeric() bool { return t == Int4 || t == Int8 || t == Dec }
+
+// ConvertsTo reports whether the stored values of a column can change from
+// base type t to u. Every dialect converts these the same way: numbers into
+// numbers, dates into timestamps at midnight UTC and timestamps into their
+// date in UTC, and every type but BLOB into its canonical text. Text has no
+// single reading that every database shares, so strings convert only into
+// strings, BOOL and UUID only into text, and BLOB into nothing else.
+func (t BaseType) ConvertsTo(u BaseType) bool {
+	switch {
+	case t == u:
+		return true
+	case t == Blob || u == Blob:
+		return false
+	case u.IsString():
+		return true
+	case t.IsNumeric() && u.IsNumeric():
+		return true
+	case t == Date && u == Timestamp, t == Timestamp && u == Date:
+		return true
+	}
+	return false
+}
+
 // Maximum lengths of data element labels in characters.
 const (
 	MaxShortLabel  = 10

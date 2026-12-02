@@ -1041,7 +1041,11 @@ afterwards. With `DryRun` only the plan is returned.
   (fields, tables, foreign keys, fixed values, shorter or different types, key changes, NOT
   NULL on existing fields, tenant flag) needs `AllowDestructive` and is marked
   `[DESTRUCTIVE]` in the plan. Changes that break another installed package are rejected
-  regardless.
+  regardless. A field may change its base type only where every database converts the
+  stored values the same way: between `INT4`, `INT8` and `DEC` (rounding half away from
+  zero), between `DATE` and `TIMESTAMP` (in UTC), between `CHAR` and `STRING`, and from any
+  type but `BLOB` to `CHAR` or `STRING`, which store the canonical text. Other base type
+  changes fail with the code `type-change`; add a new field instead.
 - **Uninstall**: only if no installed package requires the package; needs `Confirm`. Removes
   its tables, domains and its extension fields in tables of other packages.
 - **Check**: compares repository and database (tables, columns, types, nullability, defaults,

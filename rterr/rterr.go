@@ -67,6 +67,7 @@ const (
 	CodeObjectType      Code = "object-type"      // invalid object type
 	CodeObject          Code = "object"           // invalid object of a package-defined type
 	CodeNumberRange     Code = "number-range"     // invalid number range object
+	CodeTypeChange      Code = "type-change"      // base type of a field changes in a way its values cannot convert
 )
 
 // Location points at the place in a package that caused an error.
