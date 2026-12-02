@@ -1,0 +1,24 @@
+     ; src/C.class:4  var a = new /TRCO/ITEM(NAME: "a")
+   0 NEW_STRUCT 1                ; /TRCO/ITEM
+   2 DUP
+   3 CONST_STR 0                 ; "a"
+   5 CHECK 2                     ; /TRCO/TEXT
+   7 SETREF 0 -1 0
+  11 STORE 0
+     ; src/C.class:5  var b = a
+  13 LOAD 0
+  15 COPY 1                      ; /TRCO/ITEM
+  17 STORE 1
+     ; src/C.class:6  b.NOTE = ""
+  19 LOAD 1
+  21 CONST_STR 1                 ; ""
+  23 CHECK 2                     ; /TRCO/TEXT
+  25 SETREF 1 0 0
+     ; src/C.class:7  return [a, b]
+  29 LOAD 0
+  31 COPY 1                      ; /TRCO/ITEM
+  33 LOAD 1
+  35 COPY 1                      ; /TRCO/ITEM
+  37 ARRAY_LIT 0 2
+  40 RETURN_VALUE
+  41 RETURN

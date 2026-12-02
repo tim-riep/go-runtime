@@ -1,0 +1,41 @@
+     ; src/C.class:4  var out = ""
+   0 CONST_STR 0                 ; ""
+   2 STORE 1
+     ; src/C.class:6  out = "{10 / a}"
+   4 CONST_I 10
+   6 LOAD 0
+   8 DIV_I4
+   9 FMT 2 0
+  12 STORE 1
+     ; src/C.class:10  out = out + "."
+  14 LOAD 1
+  16 CONST_STR 1                 ; "."
+  18 CONCAT
+  19 STORE 1
+  21 JUMP 53
+     ; src/C.class:7  catch e: /RT/DIVISION_BY_ZERO
+  23 STORE 2
+     ; src/C.class:8  out = e.MESSAGE()
+  25 LOAD 2
+  27 CALL 1048578 1              ; /RT/RUNTIME_ERROR.MESSAGE
+  30 STORE 1
+     ; src/C.class:10  out = out + "."
+  32 LOAD 1
+  34 CONST_STR 1                 ; "."
+  36 CONCAT
+  37 STORE 1
+  39 JUMP 53
+  41 STORE 3
+  43 LOAD 1
+  45 CONST_STR 1                 ; "."
+  47 CONCAT
+  48 STORE 1
+  50 LOAD 3
+  52 RAISE
+     ; src/C.class:12  return out
+  53 LOAD 1
+  55 RETURN_VALUE
+  56 RETURN
+     catch 4..14 -> 23: /RT/DIVISION_BY_ZERO
+     catch 4..14 -> 41: any exception
+     catch 23..32 -> 41: any exception

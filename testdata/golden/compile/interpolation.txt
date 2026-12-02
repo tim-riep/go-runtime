@@ -1,0 +1,12 @@
+     ; src/C.class:4  return "{name default "nobody"} has {n} items"
+   0 LOAD 0
+   2 JUMP_NOTNULL 7
+   4 POP
+   5 CONST_STR 0                 ; "nobody"
+   7 CONST_STR 1                 ; " has "
+   9 LOAD 1
+  11 FMT 3 0
+  14 CONST_STR 2                 ; " items"
+  16 CONCATN 4
+  18 RETURN_VALUE
+  19 RETURN

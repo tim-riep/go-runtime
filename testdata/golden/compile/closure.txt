@@ -1,0 +1,17 @@
+     ; src/C.class:4  var k = n * 2
+   0 LOAD 0
+   2 CONST_I 2
+   4 MUL_I4
+   5 NEW_CELL 1
+     ; src/C.class:5  var f = function (x: INT4) => x + k
+   7 PUSH_CELL 1
+   9 MAKE_FN 2 1                 ; /TRCO/C.RUN.function
+  12 STORE 2
+     ; src/C.class:6  return [1, 2].MAP(f)
+  14 CONST_I 1
+  16 CONST_I 2
+  18 ARRAY_LIT 1 2
+  21 LOAD 2
+  23 CALL_BUILTIN 9 1 1 1
+  28 RETURN_VALUE
+  29 RETURN

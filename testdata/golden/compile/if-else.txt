@@ -1,0 +1,24 @@
+     ; src/C.class:4  if a < 0
+   0 LOAD 0
+   2 CONST_I 0
+   4 CMP_I
+   5 TEST 2
+   7 JUMP_FALSE 14
+     ; src/C.class:5  return "negative"
+   9 CONST_STR 0                 ; "negative"
+  11 RETURN_VALUE
+  12 JUMP 31
+     ; src/C.class:6  elseif a = 0
+  14 LOAD 0
+  16 CONST_I 0
+  18 CMP_I
+  19 TEST 0
+  21 JUMP_FALSE 28
+     ; src/C.class:7  return "zero"
+  23 CONST_STR 1                 ; "zero"
+  25 RETURN_VALUE
+  26 JUMP 31
+     ; src/C.class:9  return "positive"
+  28 CONST_STR 2                 ; "positive"
+  30 RETURN_VALUE
+  31 RETURN

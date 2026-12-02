@@ -1,0 +1,45 @@
+     ; src/C.class:4  var s = 0
+   0 CONST_I 0
+   2 STORE 1
+     ; src/C.class:5  for i from 1 to n
+   4 CONST_I 1
+   6 STORE 3
+   8 LOAD 0
+  10 STORE 4
+  12 CONST_I 1
+  14 STORE 5
+  16 FOR_TEST 3 4 5 53
+  21 LOAD 3
+  23 STORE 2
+     ; src/C.class:6  if s > 100
+  25 LOAD 1
+  27 CONST_I 100
+  29 CMP_I
+  30 TEST 4
+  32 JUMP_FALSE 38
+     ; src/C.class:7  break
+  34 JUMP 53
+  36 JUMP 38
+     ; src/C.class:9  s = s + i
+  38 LOAD 1
+  40 LOAD 2
+  42 ADD_I4
+  43 STORE 1
+  45 FOR_STEP 3 4 5 53 1
+  51 JUMP 16
+     ; src/C.class:11  while s > 10
+  53 LOAD 1
+  55 CONST_I 10
+  57 CMP_I
+  58 TEST 4
+  60 JUMP_FALSE 71
+     ; src/C.class:12  s = s - 10
+  62 LOAD 1
+  64 CONST_I 10
+  66 SUB_I4
+  67 STORE 1
+  69 JUMP 53
+     ; src/C.class:14  return s
+  71 LOAD 1
+  73 RETURN_VALUE
+  74 RETURN

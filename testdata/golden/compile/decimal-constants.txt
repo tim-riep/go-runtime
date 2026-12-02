@@ -1,0 +1,15 @@
+     ; src/C.class:4  return a * 1.5 + 2 / 4 - 0.25
+   0 LOAD 0
+   2 CONST_DEC 0
+   4 MUL_DEC
+   5 CONST_I 2
+   7 CONST_I 4
+   9 DIV_I4
+  10 I_TO_DEC 0
+  12 DEC_FIT 10
+  14 ADD_DEC 4 0 4
+  18 CONST_DEC 1
+  20 SUB_DEC 4 4 4
+  24 DEC_FIT 15
+  26 RETURN_VALUE
+  27 RETURN
