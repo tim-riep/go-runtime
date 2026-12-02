@@ -56,11 +56,11 @@ func TestCompileOnInstall(t *testing.T) {
 		code0, gen0, sources0 := count(t, k, "/RT/BYTECODE"), generation(t, k), count(t, k, "/RT/SOURCES")
 
 		// A dry run compiles and changes nothing.
-		dry, err := k.Install(ctx, nil, kernel.Options{DryRun: true})
+		_, err := k.Install(ctx, nil, kernel.Options{DryRun: true})
 		if err == nil {
 			t.Fatal("no packages accepted")
 		}
-		dry, err = k.Plan(ctx, pkg)
+		dry, err := k.Plan(ctx, pkg)
 		if err != nil || change(dry, plan.CompilePackage, "TRDEMOORDER") == nil || count(t, k, "/RT/BYTECODE") != code0 {
 			t.Fatalf("dry run: %v %v", err, dry)
 		}

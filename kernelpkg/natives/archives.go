@@ -235,7 +235,9 @@ func (a *zipArchive) save() ([]byte, error) {
 // seconds since 1970, as other zip writers do.
 func modTime(h *zip.FileHeader, t time.Time) {
 	t = t.UTC()
+	//lint:ignore SA1019 CreateRaw writes the MS-DOS fields as given; Modified is not applied
 	h.ModifiedDate = uint16(t.Day() + int(t.Month())<<5 + (t.Year()-1980)<<9)
+	//lint:ignore SA1019 CreateRaw writes the MS-DOS fields as given; Modified is not applied
 	h.ModifiedTime = uint16(t.Second()/2 + t.Minute()<<5 + t.Hour()<<11)
 	if u := t.Unix(); u >= 0 && u <= math.MaxUint32 {
 		var extra [9]byte

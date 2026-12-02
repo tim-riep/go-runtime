@@ -174,7 +174,7 @@ func (md *Metadata) Encode() json.RawMessage {
 	for _, s := range md.EntitySets {
 		es := vmEntitySet{Name: s.Name, EntityType: s.EntityType, TechnicalName: s.TechnicalName, Bindings: []vmBinding{}}
 		for _, b := range s.Bindings {
-			es.Bindings = append(es.Bindings, vmBinding{Path: b.Path, Target: b.Target})
+			es.Bindings = append(es.Bindings, vmBinding(b))
 		}
 		v.EntitySets = append(v.EntitySets, es)
 	}
@@ -185,7 +185,7 @@ func (md *Metadata) Encode() json.RawMessage {
 			nav := vmNavigation{Name: n.Name, Type: n.Type, Nullable: n.Nullable, Partner: opt(n.Partner), ContainsTarget: n.ContainsTarget,
 				Constraints: []vmConstraint{}}
 			for _, c := range n.Constraints {
-				nav.Constraints = append(nav.Constraints, vmConstraint{Property: c.Property, ReferencedProperty: c.ReferencedProperty})
+				nav.Constraints = append(nav.Constraints, vmConstraint(c))
 			}
 			et.Navigations = append(et.Navigations, nav)
 		}
@@ -267,7 +267,7 @@ func DecodeMetadata(raw json.RawMessage) (*Metadata, error) {
 	for _, s := range v.EntitySets {
 		es := MetaEntitySet{Name: s.Name, EntityType: s.EntityType, TechnicalName: s.TechnicalName}
 		for _, b := range s.Bindings {
-			es.Bindings = append(es.Bindings, Binding{Path: b.Path, Target: b.Target})
+			es.Bindings = append(es.Bindings, Binding(b))
 		}
 		md.EntitySets = append(md.EntitySets, es)
 	}
@@ -276,7 +276,7 @@ func DecodeMetadata(raw json.RawMessage) (*Metadata, error) {
 		for _, n := range t.Navigations {
 			nav := MetaNavigation{Name: n.Name, Type: n.Type, Nullable: n.Nullable, Partner: deref(n.Partner), ContainsTarget: n.ContainsTarget}
 			for _, c := range n.Constraints {
-				nav.Constraints = append(nav.Constraints, Constraint{Property: c.Property, ReferencedProperty: c.ReferencedProperty})
+				nav.Constraints = append(nav.Constraints, Constraint(c))
 			}
 			et.Navigations = append(et.Navigations, nav)
 		}

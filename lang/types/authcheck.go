@@ -66,8 +66,8 @@ func (c *checker) authCheck(f *fnCtx, sc *scope, x *syntax.AuthCheck, st *Struct
 		name := af.Name.Name
 		field := AuthCheckField{Name: name, Any: af.Any, Type: TypInvalid}
 		var def model.AuthorizationField
-		known := obj == nil
 		if obj != nil {
+			var known bool
 			def, known = obj.Field(name)
 			switch {
 			case !known:

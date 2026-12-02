@@ -19,7 +19,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tim-riep/go-runtime/lang/bytecode"
 	. "github.com/tim-riep/go-runtime/lang/bytecode"
 	"github.com/tim-riep/go-runtime/lang/dec"
 	"github.com/tim-riep/go-runtime/lang/syntax"
@@ -33,7 +32,7 @@ type fn struct {
 	class  *types.Class
 	info   *types.FuncInfo
 	code   []int32
-	lines  []bytecode.Line
+	lines  []Line
 	nslots int
 	file   string
 	chain  []types.IncludeSite
@@ -65,7 +64,7 @@ func newFn(c *compiler, idx int, class *types.Class, site types.Site) *fn {
 	return &fn{c: c, idx: idx, class: class, file: site.File, chain: site.Chain, result: types.TypVoid}
 }
 
-func (f *fn) out() *bytecode.Func { return &f.c.out.Funcs[f.idx] }
+func (f *fn) out() *Func { return &f.c.out.Funcs[f.idx] }
 
 func (f *fn) emit(op Op, args ...int) int {
 	pc := len(f.code)
@@ -91,7 +90,7 @@ func (f *fn) temp() int {
 
 // line records the position of the code that follows.
 func (f *fn) line(p syntax.Pos) {
-	l := bytecode.Line{PC: len(f.code), File: f.c.file(f.file), Line: p.Line, Column: p.Col, Chain: f.c.chain(f.chain)}
+	l := Line{PC: len(f.code), File: f.c.file(f.file), Line: p.Line, Column: p.Col, Chain: f.c.chain(f.chain)}
 	if n := len(f.lines); n > 0 {
 		last := f.lines[n-1]
 		if last.PC == l.PC {
@@ -452,8 +451,8 @@ func (f *fn) attrTarget(a *types.Attribute) {
 	}
 }
 
-func (f *fn) attrField(a *types.Attribute) bytecode.Field {
-	var l *bytecode.Layout
+func (f *fn) attrField(a *types.Attribute) Field {
+	var l *Layout
 	if a.Static {
 		l = f.c.staticLayout(a.Owner)
 	} else {
@@ -475,10 +474,10 @@ var fixedOps = map[TypeKind][2]Op{
 	TDate: {GETDATE, SETDATE}, TTimestamp: {GETTS, SETTS}, TEnum: {GETENUM, SETENUM},
 }
 
-func (f *fn) getField(fd bytecode.Field) { f.fieldOp(fd, 0) }
-func (f *fn) setField(fd bytecode.Field) { f.fieldOp(fd, 1) }
+func (f *fn) getField(fd Field) { f.fieldOp(fd, 0) }
+func (f *fn) setField(fd Field) { f.fieldOp(fd, 1) }
 
-func (f *fn) fieldOp(fd bytecode.Field, set int) {
+func (f *fn) fieldOp(fd Field, set int) {
 	switch fd.Kind {
 	case FBool:
 		f.emit([2]Op{GETBOOL, SETBOOL}[set], fd.Offset, fd.Bit)
@@ -622,7 +621,7 @@ func (f *fn) tryStmt(s *syntax.TryStmt) {
 	o := f.out()
 	for _, h := range handlers {
 		for i := 0; i < len(t.body); i += 2 {
-			o.Handlers = append(o.Handlers, bytecode.Handler{Start: t.body[i], End: t.body[i+1], Target: h.pc, Class: h.class})
+			o.Handlers = append(o.Handlers, Handler{Start: t.body[i], End: t.body[i+1], Target: h.pc, Class: h.class})
 		}
 	}
 	if s.Finally != nil {
@@ -634,7 +633,7 @@ func (f *fn) tryStmt(s *syntax.TryStmt) {
 		f.emit(LOAD, ex)
 		f.emit(RAISE)
 		for i := 0; i < len(t.all); i += 2 {
-			o.Handlers = append(o.Handlers, bytecode.Handler{Start: t.all[i], End: t.all[i+1], Target: pc, Class: -1})
+			o.Handlers = append(o.Handlers, Handler{Start: t.all[i], End: t.all[i+1], Target: pc, Class: -1})
 		}
 	}
 	for _, e := range ends {

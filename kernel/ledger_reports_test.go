@@ -534,6 +534,9 @@ func TestLedgerSampleData(t *testing.T) {
 			}
 		}
 		out, err = run("/TRFIN/REPORTS", "BALANCE_SHEET", `{"COMPANY":"1000","KEY_DATE":"2026-12-31"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
 		wantIn(t, out, `"TOTAL_ASSETS":"76300.00"`, `"RESULT":"23300.00"`)
 		for _, year := range []string{"2025", "2026"} {
 			out, err := run("/TRFIN/LEDGER_RECONCILIATION", "RUN", `"1000"`, year)

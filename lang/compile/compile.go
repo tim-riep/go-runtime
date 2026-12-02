@@ -478,11 +478,6 @@ func (c *compiler) dec(lo, hi uint64) int {
 	return c.decs[k]
 }
 
-func (c *compiler) bytesConst(b []byte) int {
-	c.out.Bytes = append(c.out.Bytes, b)
-	return len(c.out.Bytes) - 1
-}
-
 func (c *compiler) file(path string) int {
 	if i, ok := c.files[path]; ok {
 		return i

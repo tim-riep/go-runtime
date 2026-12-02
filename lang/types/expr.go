@@ -20,7 +20,6 @@ import (
 	"strings"
 
 	"github.com/tim-riep/go-runtime/lang/syntax"
-	"github.com/tim-riep/go-runtime/model"
 )
 
 // expr checks an expression and returns its type, taking null checks into
@@ -1210,10 +1209,4 @@ func (c *checker) methodCall(f *fnCtx, sc *scope, x *syntax.CallExpr, m *Method,
 	c.recordCall(f, m, pos)
 	e.call()
 	return m.Sig.Result
-}
-
-// ownPackage reports whether a name belongs to the package of the program.
-func (c *checker) ownPackage(name string) bool {
-	id, _, _ := model.SplitName(name)
-	return id == c.cfg.Package
 }

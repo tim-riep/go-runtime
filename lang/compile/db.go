@@ -17,7 +17,6 @@ package compile
 import (
 	"slices"
 
-	"github.com/tim-riep/go-runtime/lang/bytecode"
 	. "github.com/tim-riep/go-runtime/lang/bytecode"
 	"github.com/tim-riep/go-runtime/lang/syntax"
 	"github.com/tim-riep/go-runtime/lang/types"
@@ -27,11 +26,11 @@ import (
 // parameters.
 type query struct {
 	f *fn
-	q bytecode.Query
+	q Query
 }
 
 func (f *fn) newQuery(kind QueryKind, st *types.Struct) *query {
-	return &query{f: f, q: bytecode.Query{Kind: kind, Table: st.Name, Row: f.c.typeDesc(st), Where: -1}}
+	return &query{f: f, q: Query{Kind: kind, Table: st.Name, Row: f.c.typeDesc(st), Where: -1}}
 }
 
 // param pushes a value of the code and records its type.
@@ -41,7 +40,7 @@ func (q *query) param(x syntax.Expr) int {
 	return len(q.q.Params) - 1
 }
 
-func (q *query) add(c bytecode.Cond) int {
+func (q *query) add(c Cond) int {
 	q.q.Conds = append(q.q.Conds, c)
 	return len(q.q.Conds) - 1
 }
@@ -73,7 +72,7 @@ func (q *query) cond(x syntax.Expr) int {
 		return q.cond(x.X)
 	case *syntax.UnaryExpr:
 		k := q.cond(x.X)
-		return q.add(bytecode.Cond{Op: CNot, Kids: []int{k}, Param: -1})
+		return q.add(Cond{Op: CNot, Kids: []int{k}, Param: -1})
 	case *syntax.AuthorizedExpr:
 		return q.authFilter(&x.AuthCheck)
 	case *syntax.IsExpr:
@@ -82,9 +81,9 @@ func (q *query) cond(x syntax.Expr) int {
 		if x.What == "empty" {
 			op = CIsEmpty
 		}
-		n := q.add(bytecode.Cond{Op: op, Field: name, Param: -1})
+		n := q.add(Cond{Op: op, Field: name, Param: -1})
 		if x.Not {
-			n = q.add(bytecode.Cond{Op: CNot, Kids: []int{n}, Param: -1})
+			n = q.add(Cond{Op: CNot, Kids: []int{n}, Param: -1})
 		}
 		return n
 	case *syntax.BinaryExpr:
@@ -96,24 +95,24 @@ func (q *query) cond(x syntax.Expr) int {
 			}
 			a := q.cond(x.X)
 			b := q.cond(x.Y)
-			return q.add(bytecode.Cond{Op: op, Kids: []int{a, b}, Param: -1})
+			return q.add(Cond{Op: op, Kids: []int{a, b}, Param: -1})
 		case "in":
 			name, _ := q.fieldName(x.X)
 			p := q.param(x.Y)
-			return q.add(bytecode.Cond{Op: CIn, Field: name, Param: p})
+			return q.add(Cond{Op: CIn, Field: name, Param: p})
 		}
 		op := condOps[x.Op]
 		lf, lok := q.fieldName(x.X)
 		rf, rok := q.fieldName(x.Y)
 		switch {
 		case lok && rok:
-			return q.add(bytecode.Cond{Op: op, Field: lf, Other: rf, Param: -1})
+			return q.add(Cond{Op: op, Field: lf, Other: rf, Param: -1})
 		case lok:
 			p := q.param(x.Y)
-			return q.add(bytecode.Cond{Op: op, Field: lf, Param: p})
+			return q.add(Cond{Op: op, Field: lf, Param: p})
 		default:
 			p := q.param(x.X)
-			return q.add(bytecode.Cond{Op: mirrored[op], Field: rf, Param: p})
+			return q.add(Cond{Op: mirrored[op], Field: rf, Param: p})
 		}
 	}
 	q.f.c.failf("unexpected condition %T", x)
@@ -124,9 +123,9 @@ func (q *query) cond(x syntax.Expr) int {
 // the fields that are not columns.
 func (q *query) authFilter(x *syntax.AuthCheck) int {
 	a := q.f.c.info.AuthChecks[x]
-	af := bytecode.AuthFilter{Object: a.Object}
+	af := AuthFilter{Object: a.Object}
 	for _, fd := range a.Fields {
-		ff := bytecode.AuthFilterField{Name: fd.Name, Column: fd.Column, Param: -1}
+		ff := AuthFilterField{Name: fd.Name, Column: fd.Column, Param: -1}
 		switch {
 		case fd.Any, fd.Column != "":
 		case fd.Activity != nil:
@@ -140,7 +139,7 @@ func (q *query) authFilter(x *syntax.AuthCheck) int {
 		af.Fields = append(af.Fields, ff)
 	}
 	q.q.Auths = append(q.q.Auths, af)
-	return q.add(bytecode.Cond{Op: CAuth, Param: -1, Auth: len(q.q.Auths) - 1})
+	return q.add(Cond{Op: CAuth, Param: -1, Auth: len(q.q.Auths) - 1})
 }
 
 func (q *query) where(x syntax.Expr) {
@@ -178,7 +177,7 @@ func (f *fn) selectQuery(x *syntax.QueryExpr) int {
 	if sel := f.c.info.SelectLists[x]; sel != nil {
 		q.q.Row = f.c.typeDesc(sel.Row)
 		for _, c := range sel.Columns {
-			q.q.Columns = append(q.q.Columns, bytecode.Column{Func: c.Func, Field: c.Field})
+			q.q.Columns = append(q.q.Columns, Column{Func: c.Func, Field: c.Field})
 		}
 		q.q.GroupBy = slices.Clone(sel.GroupBy)
 	}
@@ -189,7 +188,7 @@ func (f *fn) selectQuery(x *syntax.QueryExpr) int {
 		if fr, ok := f.c.info.Fields[&o.Field]; ok {
 			name = fr.Field
 		}
-		q.q.Order = append(q.q.Order, bytecode.OrderKey{Field: name, Descending: o.Descending})
+		q.q.Order = append(q.q.Order, OrderKey{Field: name, Descending: o.Descending})
 	}
 	if x.Limit != nil {
 		f.expr(x.Limit)
@@ -281,11 +280,11 @@ func (f *fn) cursorLoop(s *syntax.ForStmt) {
 // source order and checks them.
 func (f *fn) authCheck(pos syntax.Pos, x *syntax.AuthCheck, statement bool) {
 	a := f.c.info.AuthChecks[x]
-	bc := bytecode.AuthCheck{Object: a.Object, Statement: statement}
+	bc := AuthCheck{Object: a.Object, Statement: statement}
 	for _, fd := range a.Fields {
 		switch {
 		case fd.Any:
-			bc.Fields = append(bc.Fields, bytecode.AuthField{Name: fd.Name, Type: -1})
+			bc.Fields = append(bc.Fields, AuthField{Name: fd.Name, Type: -1})
 			continue
 		case fd.Activity != nil:
 			f.c.enum(fd.Activity)
@@ -293,7 +292,7 @@ func (f *fn) authCheck(pos syntax.Pos, x *syntax.AuthCheck, statement bool) {
 		default:
 			f.expr(fd.Value)
 		}
-		bc.Fields = append(bc.Fields, bytecode.AuthField{Name: fd.Name, Type: f.c.typeDesc(fd.Type)})
+		bc.Fields = append(bc.Fields, AuthField{Name: fd.Name, Type: f.c.typeDesc(fd.Type)})
 	}
 	f.c.out.AuthChecks = append(f.c.out.AuthChecks, bc)
 	f.line(pos)
@@ -305,7 +304,7 @@ func (f *fn) authCheck(pos syntax.Pos, x *syntax.AuthCheck, statement bool) {
 func (f *fn) transform(x *syntax.TransformExpr) {
 	t := f.c.info.Transforms[x]
 	f.expr(x.Source)
-	bt := bytecode.Transform{Name: t.Name, Params: t.Params, Source: f.c.typeDesc(t.Source), SourceXML: t.SourceXML, Into: f.c.typeDesc(t.Into), Format: t.Format}
+	bt := Transform{Name: t.Name, Params: t.Params, Source: f.c.typeDesc(t.Source), SourceXML: t.SourceXML, Into: f.c.typeDesc(t.Into), Format: t.Format}
 	for _, pv := range x.Params {
 		f.expr(pv.Value)
 		bt.ParamTypes = append(bt.ParamTypes, f.c.typeDesc(f.operandType(pv.Value)))

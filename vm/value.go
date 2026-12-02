@@ -189,14 +189,6 @@ func (a *Array) grow() {
 	a.Vals = append(a.Vals, Value{})
 }
 
-func (a *Array) shrink() {
-	if a.IsBits {
-		a.N--
-		return
-	}
-	a.Vals = a.Vals[:len(a.Vals)-1]
-}
-
 // ---- keys ----
 
 // keyOf encodes values of elementary types and enums as map keys.

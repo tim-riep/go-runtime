@@ -77,7 +77,7 @@ func TestCursorName(t *testing.T) {
 	if cursorName(1, a) == cursorName(1, b) {
 		t.Errorf("queries with other columns share %s", cursorName(1, a))
 	}
-	if cursorName(1, a) != cursorName(1, a) {
+	if n1, n2 := cursorName(1, a), cursorName(1, a); n1 != n2 {
 		t.Error("the same cursor of the same query has two names")
 	}
 	if cursorName(1, a) == cursorName(2, a) {

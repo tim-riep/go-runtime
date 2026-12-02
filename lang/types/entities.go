@@ -66,10 +66,6 @@ type behaviorSource struct {
 	pkg model.PackageID
 }
 
-// extension reports whether the class is the behavior class of an
-// extension.
-func (b *behaviorSource) extension() bool { return b != nil && b.pkg != b.bo.Owner }
-
 // visibleBusinessObject returns a business object with the extensions of
 // the package and of the packages it requires, as code of the package
 // sees it, or nil.
