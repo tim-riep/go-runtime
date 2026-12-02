@@ -38,9 +38,9 @@ func (k *Kernel) MetricsHandler() http.Handler {
 }
 
 // RequestID returns the ID of the HTTP request a context belongs to, as
-// the handler of the kernel returns it in the header X-Request-ID. It
-// returns "" only when the context belongs to no request.
-func RequestID(ctx context.Context) string { return obs.RequestID(ctx) }
+// the handler of the kernel returns it in the header X-Request-ID. It is
+// absent when the context belongs to no request.
+func RequestID(ctx context.Context) model.Optional[string] { return obs.RequestID(ctx) }
 
 // meteredDialect counts the transactions of the kernel.
 type meteredDialect struct {
@@ -64,10 +64,10 @@ func logArgs(ctx context.Context, args ...any) []any {
 }
 
 // withRequestID returns the attributes of a log line with the request ID
-// first, unless it is "" for no request.
-func withRequestID(id string, args ...any) []any {
-	if id != "" {
-		return append([]any{"request_id", id}, args...)
+// first when it is present.
+func withRequestID(id model.Optional[string], args ...any) []any {
+	if s, ok := id.Get(); ok {
+		return append([]any{"request_id", s}, args...)
 	}
 	return args
 }

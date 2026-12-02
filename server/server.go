@@ -166,7 +166,7 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config, h http.Handler) err
 	slog.Info("serving http services", "addr", ln.Addr().String(), "tls", secure)
 	servers := []*running{start("http services", srv, ln)}
 	if dsrv != nil {
-		slog.Info("serving debug endpoints", "addr", dln.Addr().String(), "tls", secure, "pprof", cfg.Debug.Pprof,
+		slog.Info("serving debug endpoints", "addr", dln.Addr().String(), "tls", secure, "pprof", cfg.Debug.Pprof != nil,
 			"metrics", cfg.Debug.Metrics != nil, "token", cfg.Debug.Token != "")
 		servers = append(servers, start("debug endpoints", dsrv, dln))
 	}

@@ -47,8 +47,9 @@ type kernelRequest struct {
 	tenant model.Optional[string]
 	lang   string
 	entry  *accessEntry
-	// requestID is the ID of the HTTP request; "" for calls from code.
-	requestID string
+	// requestID is the ID of the HTTP request; absent for calls from
+	// code.
+	requestID model.Optional[string]
 }
 
 // serveKernelNode runs the handler of a service node of the kernel in Go.

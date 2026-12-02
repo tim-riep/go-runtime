@@ -83,12 +83,12 @@ func serve(t *testing.T, h http.HandlerFunc, setup func(r *http.Request)) (*http
 
 func TestRequestIDKept(t *testing.T) {
 	t.Parallel()
-	var inCtx string
+	var inCtx model.Optional[string]
 	w, recs, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		inCtx = RequestID(r.Context())
 		_, _ = io.WriteString(w, "ok")
 	}, func(r *http.Request) { r.Header.Set(HeaderRequestID, "abc-1.x_y:z") })
-	if got := w.Header().Get(HeaderRequestID); got != "abc-1.x_y:z" || inCtx != got {
+	if got := w.Header().Get(HeaderRequestID); got != "abc-1.x_y:z" || inCtx != model.Some(got) {
 		t.Errorf("header %q, context %q", got, inCtx)
 	}
 	if len(recs) != 1 || recs[0]["request_id"] != "abc-1.x_y:z" {
@@ -297,7 +297,7 @@ func TestAbortLogged(t *testing.T) {
 
 func TestFromContextWithout(t *testing.T) {
 	t.Parallel()
-	if FromContext(context.Background()) != nil || RequestID(context.Background()) != "" {
+	if FromContext(context.Background()) != nil || RequestID(context.Background()).Valid() {
 		t.Error("a request without middleware")
 	}
 }

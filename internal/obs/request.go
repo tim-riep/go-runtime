@@ -62,13 +62,13 @@ func FromContext(ctx context.Context) *Request {
 	return r
 }
 
-// RequestID returns the ID of the request of a context. It returns "" only
-// when the context carries no request.
-func RequestID(ctx context.Context) string {
+// RequestID returns the ID of the request of a context, absent when the
+// context carries no request.
+func RequestID(ctx context.Context) model.Optional[string] {
 	if r := FromContext(ctx); r != nil {
-		return r.ID
+		return model.Some(r.ID)
 	}
-	return ""
+	return model.None[string]()
 }
 
 // validID reports whether the values of the request ID header of a

@@ -45,6 +45,7 @@ import (
 	"github.com/tim-riep/go-runtime/reflector"
 	"github.com/tim-riep/go-runtime/rterr"
 	"github.com/tim-riep/go-runtime/server"
+	"github.com/tim-riep/go-runtime/server/pprofhandler"
 	"github.com/tim-riep/go-runtime/source"
 	"github.com/tim-riep/go-runtime/structure"
 )
@@ -413,7 +414,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // placeholder stands in for it.
 func (c *cli) serveConfig(metrics http.Handler) server.Config {
 	cfg := c.serve
-	cfg.Debug.Pprof = c.pprof
+	if c.pprof {
+		cfg.Debug.Pprof = pprofhandler.Handler()
+	}
 	cfg.Debug.Token = os.Getenv("RT_DEBUG_TOKEN")
 	if c.metrics {
 		if metrics == nil {

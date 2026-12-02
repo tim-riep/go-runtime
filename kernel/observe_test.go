@@ -49,6 +49,15 @@ func snapshot(t *testing.T, k *kernel.Kernel) obs.Snapshot {
 	return s
 }
 
+// TestRequestIDWithoutRequest: a context that belongs to no request has
+// no request ID, not an empty one.
+func TestRequestIDWithoutRequest(t *testing.T) {
+	t.Parallel()
+	if id := kernel.RequestID(context.Background()); id.Valid() {
+		t.Errorf("request ID %v without a request", id)
+	}
+}
+
 // TestObserveRequestID: the handler of the kernel returns the request ID,
 // also for a 500 after a panic, and serves no debug endpoints.
 func TestObserveRequestID(t *testing.T) {

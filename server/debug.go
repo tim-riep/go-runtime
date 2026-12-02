@@ -20,7 +20,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/http/pprof"
 	"strings"
 )
 
@@ -28,9 +27,12 @@ import (
 // or Metrics is set. They are served on a listener of their own, never on
 // the address of the http services:
 //
-//   - /debug/pprof/ the profiles of net/http/pprof, without cmdline,
-//     which would show the command line with its credentials;
+//   - /debug/pprof/ the profiles, usually pprofhandler.Handler(), which
+//     leaves out cmdline;
 //   - /debug/vars the metrics in JSON.
+//
+// The package server does not import net/http/pprof, so it registers
+// nothing on http.DefaultServeMux.
 //
 // An address that is not a loopback address needs a token, which every
 // request sends as "Authorization: Bearer <token>"; on a loopback address
@@ -41,8 +43,9 @@ type DebugConfig struct {
 	Addr string
 	// Listener is used instead of Addr when set.
 	Listener net.Listener
-	// Pprof serves the profiles of net/http/pprof.
-	Pprof bool
+	// Pprof, when set, serves the profiles below /debug/pprof/, e.g.
+	// pprofhandler.Handler().
+	Pprof http.Handler
 	// Metrics, when set, serves the metrics at /debug/vars.
 	Metrics http.Handler
 	// Token is the bearer token that requests need; "" for none.
@@ -54,7 +57,7 @@ type DebugConfig struct {
 const MinDebugTokenLength = 16
 
 // enabled reports whether a debug endpoint is configured.
-func (d DebugConfig) enabled() bool { return d.Pprof || d.Metrics != nil }
+func (d DebugConfig) enabled() bool { return d.Pprof != nil || d.Metrics != nil }
 
 // addr returns the address of the debug listener.
 func (d DebugConfig) addr() string {
@@ -99,17 +102,11 @@ func loopback(addr string) bool {
 }
 
 // handler returns the handler of the debug endpoints. It never uses
-// http.DefaultServeMux, on which net/http/pprof registers itself.
+// http.DefaultServeMux.
 func (d DebugConfig) handler() http.Handler {
 	mux := http.NewServeMux()
-	if d.Pprof {
-		// Index serves the named profiles below /debug/pprof/ too;
-		// cmdline is not one of them.
-		mux.HandleFunc("/debug/pprof/", pprof.Index)
-		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
-		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
-		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
-		mux.Handle("/debug/pprof/cmdline", http.NotFoundHandler())
+	if d.Pprof != nil {
+		mux.Handle("/debug/pprof/", d.Pprof)
 	}
 	if d.Metrics != nil {
 		mux.Handle("/debug/vars", d.Metrics)

@@ -389,7 +389,10 @@ func (k *Kernel) requestLog(ctx context.Context, node string) vm.LogSink {
 
 // slogSink writes log statements to slog with the service node and the
 // ID of the request.
-type slogSink struct{ node, requestID string }
+type slogSink struct {
+	node      string
+	requestID model.Optional[string]
+}
 
 func (s slogSink) Log(level, text string) {
 	l := slog.LevelInfo
@@ -401,11 +404,7 @@ func (s slogSink) Log(level, text string) {
 	case "error":
 		l = slog.LevelError
 	}
-	if s.requestID == "" {
-		slog.Log(context.Background(), l, text, "node", s.node)
-		return
-	}
-	slog.Log(context.Background(), l, text, "request_id", s.requestID, "node", s.node)
+	slog.Log(context.Background(), l, text, withRequestID(s.requestID, "node", s.node)...)
 }
 
 // HTTPServiceObject is the authorization object of the kernel package

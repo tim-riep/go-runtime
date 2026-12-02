@@ -1425,6 +1425,7 @@ nothing. Every response returns it in `X-Request-ID`, also errors and responses 
 handler changed its headers. The error lines of a request (`a request failed`, the panic of
 a request, errors of OData and of browser sessions) and the `log` statements of its code
 carry the same `request_id`. In Go, `kernel.RequestID(ctx)` reads it from the context of a
+request as a `model.Optional[string]`, which is absent when the context belongs to no
 request.
 
 `rt serve` offers debug endpoints on an address of their own, never on the address of the
@@ -1480,9 +1481,12 @@ tenant, do not count. Reading the memory statistics stops the program for a mome
 why the endpoint is meant to be polled every few seconds at most.
 
 In Go, `k.MetricsHandler()` is the handler of the metrics and `server.Config.Debug`
-configures the debug listener. Importing `server` imports `net/http/pprof`, which registers
-its handlers, `cmdline` included, on `http.DefaultServeMux`; the server never serves that
-mux, and programs that embed the kernel should not serve it either.
+configures the debug listener; `Debug.Pprof` takes the handler of the profiles. The package
+`server` does not import `net/http/pprof`, so embedding it registers nothing on
+`http.DefaultServeMux`. The profiles come from the separate package `server/pprofhandler`,
+which `rt` imports for `--pprof`: `pprofhandler.Handler()` serves them without `cmdline`.
+Importing that package imports `net/http/pprof`, which registers its handlers, `cmdline`
+included, on `http.DefaultServeMux`; programs that import it must not serve that mux.
 
 ## Services over OData
 

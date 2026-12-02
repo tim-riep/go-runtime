@@ -20,6 +20,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,12 @@ import (
 )
 
 const token = "0123456789abcdef"
+
+// profiles stands in for the handler of the profiles, which the package
+// pprofhandler offers and tests.
+var profiles = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	io.WriteString(w, "profiles "+r.URL.Path)
+})
 
 func TestDebugValidate(t *testing.T) {
 	t.Parallel()
@@ -38,20 +45,20 @@ func TestDebugValidate(t *testing.T) {
 		want []string
 	}{
 		{"zero", server.Config{}, nil},
-		{"loopback v4", server.Config{Debug: server.DebugConfig{Addr: "127.0.0.1:0", Pprof: true}}, nil},
+		{"loopback v4", server.Config{Debug: server.DebugConfig{Addr: "127.0.0.1:0", Pprof: profiles}}, nil},
 		{"loopback v4 other", server.Config{Debug: server.DebugConfig{Addr: "127.0.0.2:6060", Metrics: metrics}}, nil},
-		{"loopback v6", server.Config{Debug: server.DebugConfig{Addr: "[::1]:0", Pprof: true}}, nil},
+		{"loopback v6", server.Config{Debug: server.DebugConfig{Addr: "[::1]:0", Pprof: profiles}}, nil},
 		{"localhost", server.Config{Debug: server.DebugConfig{Addr: "localhost:0", Metrics: metrics}}, nil},
-		{"remote with token", server.Config{Debug: server.DebugConfig{Addr: "0.0.0.0:0", Pprof: true, Token: token}}, nil},
-		{"pprof without address", server.Config{Debug: server.DebugConfig{Pprof: true}}, []string{"need a debug address"}},
+		{"remote with token", server.Config{Debug: server.DebugConfig{Addr: "0.0.0.0:0", Pprof: profiles, Token: token}}, nil},
+		{"pprof without address", server.Config{Debug: server.DebugConfig{Pprof: profiles}}, []string{"need a debug address"}},
 		{"metrics without address", server.Config{Debug: server.DebugConfig{Metrics: metrics}}, []string{"need a debug address"}},
 		{"address without endpoint", server.Config{Debug: server.DebugConfig{Addr: "127.0.0.1:0"}}, []string{"needs pprof or metrics"}},
-		{"all interfaces", server.Config{Debug: server.DebugConfig{Addr: ":6060", Pprof: true}}, []string{"needs a token"}},
-		{"any v4", server.Config{Debug: server.DebugConfig{Addr: "0.0.0.0:6060", Pprof: true}}, []string{"needs a token"}},
-		{"any v6", server.Config{Debug: server.DebugConfig{Addr: "[::]:6060", Pprof: true}}, []string{"needs a token"}},
-		{"host name", server.Config{Debug: server.DebugConfig{Addr: "example.com:6060", Pprof: true}}, []string{"needs a token"}},
-		{"short token", server.Config{Debug: server.DebugConfig{Addr: "127.0.0.1:0", Pprof: true, Token: "short"}}, []string{"at least 16"}},
-		{"together", server.Config{TLSCert: "cert.pem", Debug: server.DebugConfig{Pprof: true, Token: "short"}},
+		{"all interfaces", server.Config{Debug: server.DebugConfig{Addr: ":6060", Pprof: profiles}}, []string{"needs a token"}},
+		{"any v4", server.Config{Debug: server.DebugConfig{Addr: "0.0.0.0:6060", Pprof: profiles}}, []string{"needs a token"}},
+		{"any v6", server.Config{Debug: server.DebugConfig{Addr: "[::]:6060", Pprof: profiles}}, []string{"needs a token"}},
+		{"host name", server.Config{Debug: server.DebugConfig{Addr: "example.com:6060", Pprof: profiles}}, []string{"needs a token"}},
+		{"short token", server.Config{Debug: server.DebugConfig{Addr: "127.0.0.1:0", Pprof: profiles, Token: "short"}}, []string{"at least 16"}},
+		{"together", server.Config{TLSCert: "cert.pem", Debug: server.DebugConfig{Pprof: profiles, Token: "short"}},
 			[]string{"TLS certificate needs a key", "need a debug address", "at least 16"}},
 	}
 	for _, c := range cases {
@@ -129,15 +136,11 @@ func get(t *testing.T, url string, auth string) (int, http.Header, string) {
 
 func TestDebugPprof(t *testing.T) {
 	t.Parallel()
-	mainURL, debugURL, stop := serveDebug(t, server.DebugConfig{Pprof: true})
-	if status, _, body := get(t, debugURL+"/debug/pprof/", ""); status != 200 || !strings.Contains(body, "goroutine") {
-		t.Errorf("index: %d %s", status, body)
-	}
-	if status, _, _ := get(t, debugURL+"/debug/pprof/goroutine?debug=1", ""); status != 200 {
-		t.Errorf("goroutine: %d", status)
-	}
-	if status, _, body := get(t, debugURL+"/debug/pprof/cmdline", ""); status != 404 {
-		t.Errorf("cmdline: %d %s", status, body)
+	mainURL, debugURL, stop := serveDebug(t, server.DebugConfig{Pprof: profiles})
+	for _, path := range []string{"/debug/pprof/", "/debug/pprof/heap"} {
+		if status, _, body := get(t, debugURL+path, ""); status != 200 || body != "profiles "+path {
+			t.Errorf("%s: %d %s", path, status, body)
+		}
 	}
 	if status, _, _ := get(t, debugURL+"/debug/vars", ""); status != 404 {
 		t.Errorf("metrics without metrics: %d", status)
@@ -172,6 +175,18 @@ func TestDebugToken(t *testing.T) {
 	}
 }
 
+// TestNoDefaultServeMux: the package server does not import
+// net/http/pprof, which would register the profiles and cmdline on
+// http.DefaultServeMux. The test binary imports no package that does.
+func TestNoDefaultServeMux(t *testing.T) {
+	for _, path := range []string{"/debug/pprof/", "/debug/pprof/cmdline"} {
+		r := httptest.NewRequest("GET", path, nil)
+		if _, pattern := http.DefaultServeMux.Handler(r); pattern != "" {
+			t.Errorf("http.DefaultServeMux serves %s with %q", path, pattern)
+		}
+	}
+}
+
 // TestDebugListenFails: when the debug address is taken, Serve closes the
 // listener of the http services and fails.
 func TestDebugListenFails(t *testing.T) {
@@ -185,7 +200,7 @@ func TestDebugListenFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := server.Config{Debug: server.DebugConfig{Addr: taken.Addr().String(), Pprof: true}}
+	cfg := server.Config{Debug: server.DebugConfig{Addr: taken.Addr().String(), Pprof: profiles}}
 	err = server.Serve(context.Background(), ln, cfg, http.NotFoundHandler())
 	if err == nil || !strings.Contains(err.Error(), "debug endpoints") {
 		t.Fatalf("error: %v", err)
@@ -213,7 +228,7 @@ func TestDebugServerFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dln.Close()
-	cfg := server.Config{ShutdownTimeout: 5 * time.Second, Debug: server.DebugConfig{Listener: failingListener{dln}, Pprof: true}}
+	cfg := server.Config{ShutdownTimeout: 5 * time.Second, Debug: server.DebugConfig{Listener: failingListener{dln}, Pprof: profiles}}
 	err = server.Serve(context.Background(), ln, cfg, http.NotFoundHandler())
 	if err == nil || !strings.Contains(err.Error(), "the listener broke") {
 		t.Fatalf("error: %v", err)
@@ -233,7 +248,7 @@ func TestValidateBeforeListen(t *testing.T) {
 	}
 	defer taken.Close()
 	// The address is taken, so only an error of listening would mention it.
-	cfg := server.Config{Addr: taken.Addr().String(), Debug: server.DebugConfig{Pprof: true}}
+	cfg := server.Config{Addr: taken.Addr().String(), Debug: server.DebugConfig{Pprof: profiles}}
 	err = server.Run(context.Background(), cfg, http.NotFoundHandler())
 	if err == nil || !strings.Contains(err.Error(), "need a debug address") || strings.Contains(err.Error(), "address already in use") {
 		t.Errorf("error: %v", err)
