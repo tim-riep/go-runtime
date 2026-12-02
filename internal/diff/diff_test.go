@@ -118,6 +118,10 @@ func TestDomains(t *testing.T) {
 		{"value removed", vals("A", "B"), vals("A"), "removed values B; value names", true},
 		{"allowEmpty false", same, func(x *model.Domain) { x.AllowEmpty = model.Some(false) }, "allowEmpty true -> false", true},
 		{"allowEmpty true", func(x *model.Domain) { x.AllowEmpty = model.Some(false) }, same, "allowEmpty false -> true", false},
+		// A longer CHAR alone is safe, but the stricter allowEmpty still
+		// rejects existing values.
+		{"allowEmpty false and longer", same, func(x *model.Domain) { x.AllowEmpty, x.Length = model.Some(false), 10 },
+			"allowEmpty true -> false; CHAR(5) -> CHAR(10)", true},
 		{"allowEmpty explicit default", same, func(x *model.Domain) { x.AllowEmpty = model.Some(true) }, "", false},
 		{"default none to null", same, func(x *model.Domain) { x.Default = model.NullDefault() }, "no default -> default null", false},
 		{"default null to empty", func(x *model.Domain) { x.Default = model.NullDefault() }, func(x *model.Domain) { x.Default = model.ValueDefault("") },

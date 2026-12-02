@@ -230,7 +230,7 @@ func compareDomains(c, w *model.Domain) (detail string, destructive, changed boo
 	if c.TypeString() != w.TypeString() {
 		changed = true
 		parts = append(parts, c.TypeString()+" -> "+w.TypeString())
-		destructive = !widens(c, w)
+		destructive = destructive || !widens(c, w)
 	}
 	added, removed := valueChanges(c, w)
 	if len(added) > 0 || len(removed) > 0 {
