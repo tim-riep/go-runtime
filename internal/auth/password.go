@@ -46,7 +46,8 @@ var hashParams = struct {
 
 // UseTestParameters makes HashPassword use the lowest cost of Argon2id,
 // only for TestMain of test binaries that hash many passwords. It panics
-// outside of tests.
+// outside of tests: a guard against misuse by kernel code, unreachable
+// from packages, HTTP input or the database.
 func UseTestParameters() {
 	if !testing.Testing() {
 		panic("auth: UseTestParameters outside of a test binary")

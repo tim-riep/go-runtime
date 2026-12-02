@@ -192,7 +192,14 @@ func parseXML(data []byte) (*xmlNode, error) {
 }
 
 // DecodeXML reads a value of type t from the canonical XML format.
-func (m *Machine) DecodeXML(p *Program, t int, data []byte) (Value, error) {
+func (m *Machine) DecodeXML(p *Program, t int, data []byte) (_ Value, err error) {
+	defer recoverInto("vm.DecodeXML", &err)
+	return m.decodeXML(p, t, data)
+}
+
+// decodeXML is DecodeXML for callers inside the VM: a limit error panics,
+// so that exec ends the execution and package code cannot catch it.
+func (m *Machine) decodeXML(p *Program, t int, data []byte) (Value, error) {
 	root, err := parseXML(data)
 	if err != nil {
 		return Value{}, err

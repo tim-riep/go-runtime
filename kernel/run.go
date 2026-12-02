@@ -20,6 +20,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -159,6 +161,8 @@ func (k *Kernel) executeOn(ctx context.Context, g *generation, opts ExecOptions,
 	x.extensions = g.extensionRegistry()
 	x.behaviors = g.behaviorRegistry()
 	defer func() { err = errors.Join(err, x.finish(err)) }()
+	// Runs before finish, which then sees the error and rolls back.
+	defer recoverExecution(&err, opts.Tenant)
 	vo := opts.VM
 	vo.Database = x
 	vo.MaxRows = opts.MaxRows
@@ -177,6 +181,21 @@ func (k *Kernel) executeOn(ctx context.Context, g *generation, opts ExecOptions,
 		return err
 	}
 	return x.endBuffer(ctx, m)
+}
+
+// recoverExecution is the boundary of an execution: a panic in the Go code
+// of the kernel that runs it, outside the VM, which recovers its own, is
+// logged with its stack and becomes *rterr.Internal, so that finish rolls
+// back and the process keeps running. It must be deferred directly, after
+// the defer of finish.
+func recoverExecution(err *error, tenant string) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	stack := string(debug.Stack())
+	slog.Error("panic in an execution", "tenant", tenant, "panic", r, "stack", stack)
+	*err = &rterr.Internal{Op: "execution", Value: r, Stack: stack}
 }
 
 // finish ends the sessions of an execution.

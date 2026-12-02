@@ -85,6 +85,10 @@ type Transform struct {
 
 // RegisterTransform adds the native transformation of a format. It panics
 // when the format is registered twice.
+// Registrations come from init functions of the kernel's Go code with
+// literal arguments, never from package content, HTTP input or the
+// database, so the panic is a programming error found when the binary
+// starts.
 func (r *Registry) RegisterTransform(format string, t Transform) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

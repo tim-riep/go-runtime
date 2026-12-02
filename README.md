@@ -1372,8 +1372,10 @@ language of the request:
 
 The codes are `not-found`, `method-not-handled`, `unauthorized`, `forbidden`,
 `bad-request`, `body-too-large`, `internal-error` (details only in the log) and
-`unavailable` (time limit, with `Retry-After`). Every request writes an access log line
-with user, tenant, node, handler, method, status, duration and size.
+`unavailable` (time limit, with `Retry-After`). A defect of the kernel (a recovered panic)
+answers 500 `internal-error`, rolls back and is logged with its stack; the process keeps
+running. Every request writes an access log line with user, tenant, node, handler, method,
+status, duration and size.
 
 TRBASE ships two handlers and two nodes:
 

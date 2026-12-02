@@ -401,7 +401,15 @@ func (*Dialect) Transact(ctx context.Context, db *sql.DB, opts dialect.TxOptions
 	if err != nil {
 		return err
 	}
+	// The dialect is no boundary: a panic in fn goes on to the caller,
+	// but the transaction is rolled back first, so that it releases its
+	// locks and its connection instead of holding them until the context
+	// ends, or forever.
 	defer func() {
+		if r := recover(); r != nil {
+			_ = tx.Rollback()
+			panic(r)
+		}
 		if err != nil {
 			_ = tx.Rollback()
 		}

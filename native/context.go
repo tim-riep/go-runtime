@@ -334,7 +334,12 @@ type Effect struct {
 // EffectFunc runs an effect.
 type EffectFunc func(ctx context.Context, payload json.RawMessage) error
 
-// RegisterEffect registers the function that runs effects of a kind.
+// RegisterEffect registers the function that runs effects of a kind. It
+// panics when the kind is registered twice.
+// Registrations come from init functions of the kernel's Go code with
+// literal arguments, never from package content, HTTP input or the
+// database, so the panic is a programming error found when the binary
+// starts.
 func (r *Registry) RegisterEffect(kind string, fn EffectFunc) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

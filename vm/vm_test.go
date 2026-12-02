@@ -23,9 +23,12 @@ import (
 	"testing/fstest"
 
 	"github.com/tim-riep/go-runtime/internal/pkgload"
+	"github.com/tim-riep/go-runtime/kernelpkg"
 	"github.com/tim-riep/go-runtime/lang/build"
 	"github.com/tim-riep/go-runtime/lang/bytecode"
 	"github.com/tim-riep/go-runtime/lang/syntax"
+	"github.com/tim-riep/go-runtime/model"
+	"github.com/tim-riep/go-runtime/rterr"
 	"github.com/tim-riep/go-runtime/vm"
 )
 
@@ -594,5 +597,139 @@ end
 		if _, err := m.Call(context.Background(), "/TRV/C", "RUN", vm.Int(10000)); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// panicLog is a log sink with a defect.
+type panicLog struct{}
+
+func (panicLog) Log(level, text string) { panic("the log sink broke") }
+
+// TestPanicBecomesInternal: a panic while package code runs ends the
+// execution with *rterr.Internal. A catch in the package does not see it,
+// and the machine keeps working.
+func TestPanicBecomesInternal(t *testing.T) {
+	t.Parallel()
+	p := program(t, map[string]string{"src/C.class": `public class /TRV/C
+public static method RUN() returns STRING
+  try
+    log info "boom"
+  catch e: /RT/EXCEPTION
+    return "caught"
+  end
+  return "not reached"
+end
+public static method QUIET() returns INT4
+  return 7
+end
+end
+`})
+	m, err := vm.New(p, vm.Options{Log: panicLog{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := m.Call(context.Background(), "/TRV/C", "RUN")
+	var ie *rterr.Internal
+	if !errors.As(err, &ie) {
+		t.Fatalf("RUN = %v, %v; want *rterr.Internal", v, err)
+	}
+	if ie.Op != "vm /TRV/C.RUN" || ie.Value != "the log sink broke" || !strings.Contains(ie.Stack, "goroutine") {
+		t.Errorf("internal error %+v", ie)
+	}
+	if v, err := m.Call(context.Background(), "/TRV/C", "QUIET"); err != nil || v.N != 7 {
+		t.Fatalf("the machine after the panic: %v %v", v, err)
+	}
+}
+
+// TestMemoryLimitOutsideExec: allocations outside exec, for the statics in
+// New and for JSON arguments in CallJSON, end with a *LimitError instead
+// of a panic.
+func TestMemoryLimitOutsideExec(t *testing.T) {
+	t.Parallel()
+	p := program(t, map[string]string{"src/C.class": `public class /TRV/C
+private static attribute SEEN: array of INT4
+public static method COUNT(a: array of array of INT4) returns INT8
+  return a.LENGTH()
+end
+end
+`})
+	var le *vm.LimitError
+	if _, err := vm.New(p, vm.Options{MaxMemory: 1}); !errors.As(err, &le) || le.Limit != "memory" {
+		t.Fatalf("New with a memory limit of 1 byte: %v", err)
+	}
+	m, err := vm.New(p, vm.Options{MaxMemory: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	arg := "[" + strings.Repeat("[],", 100_000) + "[]]"
+	if _, err := m.CallJSON(context.Background(), "/TRV/C", "COUNT", []json.RawMessage{json.RawMessage(arg)}); !errors.As(err, &le) || le.Limit != "memory" {
+		t.Fatalf("CallJSON with a large argument: %v", err)
+	}
+	if out, err := m.CallJSON(context.Background(), "/TRV/C", "COUNT", []json.RawMessage{json.RawMessage(`[[],[1]]`)}); err != nil || string(out) != "2" {
+		t.Fatalf("CallJSON after the limit: %s %v", out, err)
+	}
+}
+
+// TestTransformMemoryLimitNotCatchable: a transformation whose result
+// exceeds the memory limit ends the execution; a catch does not see it.
+func TestTransformMemoryLimitNotCatchable(t *testing.T) {
+	t.Parallel()
+	base, err := kernelpkg.Load("TRBASE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseProg, err := build.Package(base, nil).Compile(false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := pkgload.Load(fstest.MapFS{
+		"manifest.json": {Data: []byte(`{"id":"TRVT","version":"1.0.0","languageVersion":1,"requires":[{"id":"TRBASE"}]}`)},
+		"src/C.class": {Data: []byte(`public class /TRVT/C
+
+  public static method RUN(text: STRING) returns INT8
+    try
+      var a = transform text using /TRBASE/JSON into array of array of INT4
+      return a.LENGTH()
+    catch e: /RT/EXCEPTION
+      return -1
+    end
+  end
+
+end
+`)},
+	}, "mem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := build.Package(pkg, []*model.Package{base})
+	for _, d := range r.Errors() {
+		t.Error(d)
+	}
+	if !r.OK() {
+		t.FailNow()
+	}
+	prog, err := r.Compile(false, map[model.PackageID]*bytecode.Program{"TRBASE": baseProg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernel, err := build.KernelProgram()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := vm.Link(0, kernel, baseProg, prog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := vm.New(image, vm.Options{MaxMemory: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var le *vm.LimitError
+	text := "[" + strings.Repeat("[],", 100_000) + "[]]"
+	if v, err := m.Call(context.Background(), "/TRVT/C", "RUN", vm.Str(text)); !errors.As(err, &le) || le.Limit != "memory" {
+		t.Fatalf("RUN = %v, %v; want a memory limit error", v, err)
+	}
+	if v, err := m.Call(context.Background(), "/TRVT/C", "RUN", vm.Str("[[1],[2],[3]]")); err != nil || v.N != 3 {
+		t.Fatalf("RUN with a small result = %v, %v", v, err)
 	}
 }

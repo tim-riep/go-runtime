@@ -70,7 +70,9 @@ type ObjectType struct {
 var objectTypes []ObjectType
 
 // register adds an object type. It panics if the type cannot take part in
-// the namespace check.
+// the namespace check. It runs from init functions with the object types
+// of the kernel, so the panic is a programming error found when the binary
+// starts, and a test checks every registered type.
 func register(t ObjectType) {
 	if t.Kind == "" || t.Document == nil || (t.Schema == "") == (t.Parse == nil) || t.Schema != "" && t.NewDoc == nil ||
 		t.Definitions == nil || t.References == nil || t.Build == nil {

@@ -19,8 +19,10 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"strconv"
 	"time"
 
@@ -109,13 +111,15 @@ type accessEntry struct {
 	size                        int
 }
 
-func (k *Kernel) serveHTTP(w http.ResponseWriter, r *http.Request) {
+func (k *Kernel) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	entry := &accessEntry{}
 	defer func() {
 		slog.Info("http request", "method", r.Method, "path", r.URL.Path, "user", entry.user, "tenant", entry.tenant, "node", entry.node,
 			"handler", entry.handler, "status", entry.status, "duration", time.Since(start), "bytes", entry.size)
 	}()
+	tw := &trackingWriter{ResponseWriter: rw}
+	w := http.ResponseWriter(tw)
 	ctx := r.Context()
 	lang := model.DefaultLanguage
 	fail := func(status int, code string) {
@@ -128,6 +132,8 @@ func (k *Kernel) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		body, _ := json.Marshal(map[string]string{"code": code, "message": httpText(code, lang)})
 		entry.size, _ = w.Write(body)
 	}
+	// Registered after the access log, so the log shows the status 500.
+	defer k.recoverRequest(tw, r, entry, fail)
 	if err := k.requireInit(ctx, k.db); err != nil {
 		slog.Error("http services are not available", "error", err)
 		fail(http.StatusServiceUnavailable, httpsvc.CodeUnavailable)
@@ -304,6 +310,70 @@ func (k *Kernel) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		entry.size, _ = w.Write(resp.Body.Bytes())
 	}
 }
+
+// recoverRequest is the boundary of an HTTP request: a panic while serving
+// it is logged with its stack and answered with 500 internal-error, so
+// that the process keeps running. Executions roll back on their own
+// boundary before the panic gets here. When the response has started, the
+// status cannot change any more: the connection is aborted instead, so
+// that the HTTP connection sees an incomplete response rather than a
+// truncated one that looks complete. http.ErrAbortHandler passes through.
+// It must be deferred directly.
+func (k *Kernel) recoverRequest(tw *trackingWriter, r *http.Request, entry *accessEntry, fail func(status int, code string)) {
+	p := recover()
+	if p == nil {
+		return
+	}
+	if p == http.ErrAbortHandler {
+		panic(p)
+	}
+	slog.Error("panic while serving an http request", "method", r.Method, "path", r.URL.Path, "node", entry.node, "handler", entry.handler,
+		"user", entry.user, "tenant", entry.tenant, "panic", p, "stack", string(debug.Stack()))
+	if tw.started {
+		entry.status = http.StatusInternalServerError
+		panic(http.ErrAbortHandler)
+	}
+	// Headers a handler set, such as Content-Length or cookies, do not
+	// belong to the error.
+	h := tw.Header()
+	for name := range h {
+		delete(h, name)
+	}
+	fail(http.StatusInternalServerError, httpsvc.CodeInternal)
+}
+
+// trackingWriter records whether a response has started.
+type trackingWriter struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (t *trackingWriter) WriteHeader(status int) {
+	t.started = true
+	t.ResponseWriter.WriteHeader(status)
+}
+
+func (t *trackingWriter) Write(b []byte) (int, error) {
+	t.started = true
+	return t.ResponseWriter.Write(b)
+}
+
+// ReadFrom keeps the fast path of io.Copy into the underlying writer.
+func (t *trackingWriter) ReadFrom(src io.Reader) (int64, error) {
+	t.started = true
+	return io.Copy(t.ResponseWriter, src)
+}
+
+// Flush flushes the underlying writer when it can.
+func (t *trackingWriter) Flush() {
+	t.started = true
+	if f, ok := t.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap returns the underlying writer, for http.ResponseController.
+func (t *trackingWriter) Unwrap() http.ResponseWriter { return t.ResponseWriter }
 
 // requestLog returns the sink for the log statements of a request.
 func (k *Kernel) requestLog(node string) vm.LogSink {

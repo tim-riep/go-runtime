@@ -99,13 +99,22 @@ func (k *Kernel) Test(ctx context.Context, id model.PackageID, dir *model.Packag
 	}
 	phys := schema.Physical()
 	cache := newSheets(schema)
-	wrap := func(ctx context.Context, vo vm.Options, run func(vm.Options) error) error {
+	wrap := func(ctx context.Context, vo vm.Options, run func(vm.Options) error) (err error) {
 		tenant, err := k.testTenant(ctx)
 		if err != nil {
 			return err
 		}
 		x := &execution{k: k, d: k.d, phys: phys, schema: schema, sheets: cache, ctx: ctx, tenant: tenant, opts: opts, test: true}
 		x.sessions = []*session{{x: x, n: 1}}
+		// Deferred, so that a panic in run still discards the sessions and
+		// deletes the test tenant.
+		defer func() {
+			err = errors.Join(err, x.finish(err))
+			if _, derr := k.Tenants().Delete(context.Background(), tenant, Options{Confirm: true}); derr != nil {
+				err = errors.Join(err, fmt.Errorf("deleting the test tenant %s: %w", tenant, derr))
+			}
+		}()
+		defer recoverExecution(&err, tenant)
 		vo.Database = x
 		vo.MaxRows = opts.MaxRows
 		vo.MaxNativeInput = opts.MaxNativeInput
@@ -113,12 +122,7 @@ func (k *Kernel) Test(ctx context.Context, id model.PackageID, dir *model.Packag
 		vo.Limits = k.formats.OrDefault()
 		vo.Transformer = x
 		vo.Entities = &entityStore{x: x}
-		err = run(vo)
-		err = errors.Join(err, x.finish(err))
-		if _, derr := k.Tenants().Delete(context.Background(), tenant, Options{Confirm: true}); derr != nil {
-			err = errors.Join(err, fmt.Errorf("deleting the test tenant %s: %w", tenant, derr))
-		}
-		return err
+		return run(vo)
 	}
 	return testrun.RunEach(ctx, image, string(id), opts.VM, wrap)
 }

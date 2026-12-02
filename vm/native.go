@@ -298,6 +298,13 @@ func (m *Machine) toNativeDesc(p *Program, d *TypeDesc, v Value, gt reflect.Type
 		}
 		return reflect.ValueOf(native.Session(n))
 	}
+	// The linker checks the Go types of every native method against its
+	// declaration, so no other kind reaches here. Should one, exec does
+	// not recover it in the frame of the native method, which returns
+	// callNative before its recover is set up, but in the frame of the
+	// calling function, or in the guarded entry point (Call, Invoke) when
+	// the native method is the target of the call. Either turns it into
+	// *rterr.Internal.
 	panic(fmt.Sprintf("vm: no Go value for type kind %d", d.Kind))
 }
 
@@ -495,6 +502,8 @@ func (m *Machine) nativeFailure(fn *LinkedFunc, ctx context.Context, e error) (V
 	var big *native.InputTooLarge
 	var denied *native.NotAuthorized
 	switch {
+	case uncatchable(e): // a native that called back into the VM
+		return Value{}, nil, e
 	case errors.As(e, &ex):
 		c := m.image.classes[ex.Class]
 		declared := false

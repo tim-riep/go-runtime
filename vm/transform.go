@@ -25,6 +25,7 @@ import (
 	. "github.com/tim-riep/go-runtime/lang/bytecode"
 	"github.com/tim-riep/go-runtime/model"
 	"github.com/tim-riep/go-runtime/native"
+	"github.com/tim-riep/go-runtime/rterr"
 )
 
 // Transformer runs transformations; the kernel implements it with the
@@ -106,11 +107,24 @@ func (m *Machine) transform(p *Program, tr *Transform, src Value, params []Value
 	case TBytes:
 		return Value{R: out}, nil, nil
 	}
-	v, err := m.DecodeXML(p, tr.Into, out)
+	v, err := m.decodeXML(p, tr.Into, out)
+	if uncatchable(err) {
+		return Value{}, nil, err
+	}
 	if err != nil {
 		return invalid("%v", err)
 	}
 	return v, nil, nil
+}
+
+// uncatchable reports whether an error ends the execution instead of
+// becoming an exception: a limit error or a defect of the kernel. The
+// internal decoders panic with these, so this is a safety net for a path
+// that returns them as errors.
+func uncatchable(err error) bool {
+	var l *LimitError
+	var i *rterr.Internal
+	return errors.As(err, &l) || errors.As(err, &i)
 }
 
 // raiseNamed raises an exception of a class of TRBASE with arguments of
@@ -133,7 +147,10 @@ func (m *Machine) transformJSON(p *Program, tr *Transform, src Value) (Value, *t
 	var data []byte
 	switch {
 	case !tr.SourceXML:
-		b, err := m.ToJSON(p, tr.Source, src)
+		b, err := m.toJSON(p, tr.Source, src)
+		if uncatchable(err) {
+			return Value{}, nil, err
+		}
 		if err != nil {
 			return m.raiseNamed(xsltFailed, err.Error(), model.None[int32]())
 		}
@@ -161,7 +178,10 @@ func (m *Machine) transformJSON(p *Program, tr *Transform, src Value) (Value, *t
 	if !json.Valid(data) {
 		return invalid("it is no JSON")
 	}
-	v, err := m.FromJSON(p, tr.Into, data)
+	v, err := m.fromJSON(p, tr.Into, data)
+	if uncatchable(err) {
+		return Value{}, nil, err
+	}
 	if err != nil {
 		return invalid("%v", err)
 	}

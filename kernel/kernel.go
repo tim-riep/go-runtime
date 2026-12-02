@@ -198,7 +198,9 @@ func (k *Kernel) Start(ctx context.Context) error {
 func New(db *sql.DB, d dialect.Dialect) *Kernel {
 	k, err := NewConfig(db, d, Config{})
 	if err != nil {
-		panic(err) // the embedded kernel packages are checked by the tests
+		// Without a configuration only the embedded kernel packages can
+		// fail, and the tests check them; NewConfig returns the error.
+		panic(err)
 	}
 	return k
 }

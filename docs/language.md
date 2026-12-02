@@ -1383,6 +1383,8 @@ end
 
 `true` ends the request, `false` passes it to the next handler of the node. `HANDLE` may
 raise any exception; one that no handler catches ends the request with 500 and a rollback.
+A defect of the kernel (a recovered panic) does the same: it answers 500 `internal-error`,
+rolls back, is logged with its stack, and no `catch` sees it.
 
 | `/TRBASE/HTTP_REQUEST`          | Result                                                     |
 | ------------------------------- | ---------------------------------------------------------- |

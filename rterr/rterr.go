@@ -372,6 +372,24 @@ func (e *ExecError) Error() string {
 
 func (e *ExecError) Unwrap() error { return e.Err }
 
+// Internal is a panic recovered at a boundary of the kernel: an execution,
+// an HTTP request or the compiler. It is a defect of the kernel, not of a
+// package, and package code cannot catch it. Stack keeps the stack of the
+// panic for the log; Error does not include it.
+type Internal struct {
+	Op    string // what was running, such as "execution" or "vm /TRFIN/X.RUN"
+	Value any    // the value passed to panic
+	Stack string
+}
+
+func (e *Internal) Error() string { return fmt.Sprintf("internal error in %s: %v", e.Op, e.Value) }
+
+// Unwrap returns the panic value when it is an error.
+func (e *Internal) Unwrap() error {
+	err, _ := e.Value.(error)
+	return err
+}
+
 // ViolationKind classifies a ConstraintViolation.
 type ViolationKind string
 

@@ -31,7 +31,8 @@ import (
 // and TIMESTAMP use ISO 8601, BYTES base64, enums the names of their
 // constants; structs are objects, maps with STRING keys objects and other
 // maps lists of [key, value] pairs. null and "" stay apart.
-func (m *Machine) CallJSON(ctx context.Context, class, method string, args []json.RawMessage) ([]byte, error) {
+func (m *Machine) CallJSON(ctx context.Context, class, method string, args []json.RawMessage) (_ []byte, err error) {
+	defer recoverInto("vm.CallJSON", &err)
 	c := m.image.Class(class)
 	if c == nil {
 		return nil, fmt.Errorf("unknown class %s", class)
@@ -44,9 +45,12 @@ func (m *Machine) CallJSON(ctx context.Context, class, method string, args []jso
 	if len(args) != len(f.ParamTypes) {
 		return nil, fmt.Errorf("%s.%s takes %d arguments, %d given", class, method, len(f.ParamTypes), len(args))
 	}
+	// Call starts the limits anew after decoding; the arguments start them
+	// too, so that a limit error of an earlier call does not stay behind.
+	m.mem = 0
 	vals := make([]Value, len(args))
 	for i, a := range args {
-		v, err := m.FromJSON(p, f.ParamTypes[i], a)
+		v, err := m.fromJSON(p, f.ParamTypes[i], a)
 		if err != nil {
 			return nil, fmt.Errorf("argument %d: %w", i+1, err)
 		}
@@ -59,11 +63,18 @@ func (m *Machine) CallJSON(ctx context.Context, class, method string, args []jso
 	if f.Result < 0 {
 		return []byte("null"), nil
 	}
-	return m.ToJSON(p, f.Result, v)
+	return m.toJSON(p, f.Result, v)
 }
 
 // ToJSON encodes a value of type t.
-func (m *Machine) ToJSON(p *Program, t int, v Value) ([]byte, error) {
+func (m *Machine) ToJSON(p *Program, t int, v Value) (_ []byte, err error) {
+	defer recoverInto("vm.ToJSON", &err)
+	return m.toJSON(p, t, v)
+}
+
+// toJSON is ToJSON for callers inside the VM: a limit error panics, so
+// that exec ends the execution and package code cannot catch it.
+func (m *Machine) toJSON(p *Program, t int, v Value) ([]byte, error) {
 	var b bytes.Buffer
 	if err := m.writeJSON(&b, p, t, v); err != nil {
 		return nil, err
@@ -161,7 +172,14 @@ func (m *Machine) writeJSON(b *bytes.Buffer, p *Program, t int, v Value) error {
 }
 
 // FromJSON decodes a value of type t.
-func (m *Machine) FromJSON(p *Program, t int, raw json.RawMessage) (Value, error) {
+func (m *Machine) FromJSON(p *Program, t int, raw json.RawMessage) (_ Value, err error) {
+	defer recoverInto("vm.FromJSON", &err)
+	return m.fromJSON(p, t, raw)
+}
+
+// fromJSON is FromJSON for callers inside the VM: a limit error panics, so
+// that exec ends the execution and package code cannot catch it.
+func (m *Machine) fromJSON(p *Program, t int, raw json.RawMessage) (Value, error) {
 	d := &p.Types[t]
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		if !d.Optional {
@@ -262,7 +280,7 @@ func (m *Machine) FromJSON(p *Program, t int, raw json.RawMessage) (Value, error
 				}
 				continue
 			}
-			fv, err := m.FromJSON(p, f.Type, fr)
+			fv, err := m.fromJSON(p, f.Type, fr)
 			if err != nil {
 				return Value{}, fmt.Errorf("%s: %w", f.Name, err)
 			}
@@ -279,7 +297,7 @@ func (m *Machine) FromJSON(p *Program, t int, raw json.RawMessage) (Value, error
 		}
 		a := m.newArray(p, t)
 		for i, it := range items {
-			ev, err := m.FromJSON(p, d.Elem, it)
+			ev, err := m.fromJSON(p, d.Elem, it)
 			if err != nil {
 				return Value{}, fmt.Errorf("element %d: %w", i+1, err)
 			}
@@ -303,7 +321,7 @@ func (m *Machine) FromJSON(p *Program, t int, raw json.RawMessage) (Value, error
 				var ignore json.RawMessage
 				dec.Decode(&ignore)
 				k := kt.(string)
-				ev, err := m.FromJSON(p, d.Elem, obj[k])
+				ev, err := m.fromJSON(p, d.Elem, obj[k])
 				if err != nil {
 					return Value{}, fmt.Errorf("%s: %w", k, err)
 				}
@@ -315,11 +333,11 @@ func (m *Machine) FromJSON(p *Program, t int, raw json.RawMessage) (Value, error
 				return Value{}, fmt.Errorf("expected a list of [key, value] pairs")
 			}
 			for _, pair := range pairs {
-				kv, err := m.FromJSON(p, d.Key, pair[0])
+				kv, err := m.fromJSON(p, d.Key, pair[0])
 				if err != nil {
 					return Value{}, err
 				}
-				ev, err := m.FromJSON(p, d.Elem, pair[1])
+				ev, err := m.fromJSON(p, d.Elem, pair[1])
 				if err != nil {
 					return Value{}, err
 				}

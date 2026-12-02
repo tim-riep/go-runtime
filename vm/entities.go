@@ -390,7 +390,8 @@ func (m *Machine) fromGoDeep(p *Program, t int, x any) (Value, error) {
 // transaction buffer: one object per class and execution, created when it
 // is first needed. The parameters are the keys (when keys is not nil), the
 // parameter (when the method declares one) and the response.
-func (m *Machine) CallBehavior(ctx context.Context, class, method string, keys []map[string]any, param any, response *native.EntityResponse) (any, error) {
+func (m *Machine) CallBehavior(ctx context.Context, class, method string, keys []map[string]any, param any, response *native.EntityResponse) (_ any, err error) {
+	defer recoverInto("vm.CallBehavior", &err)
 	c := m.image.Class(class)
 	if c == nil {
 		return nil, fmt.Errorf("vm: the behavior class %s is not installed", class)

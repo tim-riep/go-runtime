@@ -15,9 +15,12 @@
 package dialecttest
 
 import (
+	"context"
+	"database/sql"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tim-riep/go-runtime/dialect"
 	"github.com/tim-riep/go-runtime/internal/planner"
@@ -54,6 +57,7 @@ func Run(t *testing.T, d dialect.Dialect) {
 		{"DropTable", dropTable},
 		{"Violations", violations},
 		{"EncodeRejects", encodeRejects},
+		{"TransactPanic", transactPanic},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -736,4 +740,48 @@ func encodeRejects(e *Env) {
 	if v, err := e.D.Encode(e.Domain(TableMain, "V_C5"), nil); err != nil || v != nil {
 		e.T.Errorf("Encode nil = %#v, %v", v, err)
 	}
+}
+
+// transactPanic panics in the function of Transact, with and without DDL:
+// the panic reaches the caller, the transaction is rolled back, and it
+// released its locks and its connection at once, so that the next
+// transaction that writes finishes. The context of the panicking call
+// stays open until then: database/sql would otherwise roll back on its
+// cancellation and hide a leak. The timeouts turn a regression into a
+// failure instead of a hang.
+func transactPanic(e *Env) {
+	e.DB.SetMaxOpenConns(1)
+	e.MustApply(Schema(domains(), mainTable()))
+	insert := func(tx *sql.Tx, ctx context.Context, id int) error {
+		_, err := tx.ExecContext(ctx, e.unique("INSERT INTO "+e.D.QuoteIdent(TableMain)+" ("+e.D.QuoteIdent("ID")+") VALUES ("+e.D.Placeholder(1)+")"), id)
+		return err
+	}
+	for i, ddl := range []bool{false, true} {
+		panicCtx, cancelPanic := context.WithTimeout(e.Ctx, 20*time.Second)
+		start := time.Now()
+		got := func() (r any) {
+			defer func() { r = recover() }()
+			_ = e.D.Transact(panicCtx, e.DB, dialect.TxOptions{DDL: ddl}, func(tx *sql.Tx) error {
+				if err := insert(tx, panicCtx, 1); err != nil {
+					e.T.Errorf("inserting: %v", err)
+				}
+				panic("defect")
+			})
+			return nil
+		}()
+		if got != "defect" {
+			e.T.Fatalf("DDL %v: recovered %v, want the panic of the function", ddl, got)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			e.T.Fatalf("DDL %v: the panic took %v to leave Transact", ddl, d)
+		}
+		ctx, cancel := context.WithTimeout(e.Ctx, 5*time.Second)
+		err := e.D.Transact(ctx, e.DB, dialect.TxOptions{}, func(tx *sql.Tx) error { return insert(tx, ctx, 10+i) })
+		cancel()
+		cancelPanic()
+		if err != nil {
+			e.T.Fatalf("DDL %v: the transaction after the panic: %v", ddl, err)
+		}
+	}
+	e.AssertRows([][]string{{"10"}, {"11"}}, TableMain, "ID")
 }

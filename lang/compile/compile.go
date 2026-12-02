@@ -21,6 +21,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -29,6 +31,7 @@ import (
 	"github.com/tim-riep/go-runtime/lang/syntax"
 	"github.com/tim-riep/go-runtime/lang/types"
 	"github.com/tim-riep/go-runtime/model"
+	"github.com/tim-riep/go-runtime/rterr"
 )
 
 // Options control compilation.
@@ -103,7 +106,11 @@ func Compile(tp *types.Program, opts Options) (prog *bytecode.Program, err error
 				prog, err = nil, e
 				return
 			}
-			panic(r)
+			// Any other panic is a defect of the compiler: the program
+			// was checked without errors.
+			stack := string(debug.Stack())
+			slog.Error("panic in the compiler", "package", string(tp.Package), "panic", r, "stack", stack)
+			prog, err = nil, &rterr.Internal{Op: "compile " + string(tp.Package), Value: r, Stack: stack}
 		}
 	}()
 	var classes []*types.Class
@@ -147,6 +154,8 @@ type compileError struct{ msg string }
 
 func (e compileError) Error() string { return "compile: " + e.msg }
 
+// failf ends the compilation with an error. The panic is internal control
+// flow: Compile always recovers it and returns the compileError.
 func (c *compiler) failf(format string, args ...any) {
 	panic(compileError{fmt.Sprintf(format, args...)})
 }

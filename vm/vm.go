@@ -23,6 +23,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"strings"
 
 	"github.com/tim-riep/go-runtime/authorization"
@@ -30,6 +32,7 @@ import (
 	"github.com/tim-riep/go-runtime/lang/dec"
 	"github.com/tim-riep/go-runtime/model"
 	"github.com/tim-riep/go-runtime/native"
+	"github.com/tim-riep/go-runtime/rterr"
 )
 
 // Options are the limits and the log of an execution.
@@ -147,7 +150,8 @@ type Machine struct {
 
 // New prepares an image for execution and runs the initial values of
 // static attributes.
-func New(image *Image, opts Options) (*Machine, error) {
+func New(image *Image, opts Options) (_ *Machine, err error) {
+	defer recoverInto("vm.New", &err)
 	if opts.Budget <= 0 {
 		opts.Budget = 10_000_000
 	}
@@ -191,7 +195,8 @@ func New(image *Image, opts Options) (*Machine, error) {
 func (m *Machine) Image() *Image { return m.image }
 
 // Call runs a static method. The budget and memory limits start anew.
-func (m *Machine) Call(ctx context.Context, class, method string, args ...Value) (Value, error) {
+func (m *Machine) Call(ctx context.Context, class, method string, args ...Value) (_ Value, err error) {
+	defer recoverInto("vm.Call", &err)
 	c := m.image.Class(class)
 	if c == nil {
 		return Value{}, fmt.Errorf("vm: unknown class %s", class)
@@ -213,7 +218,8 @@ func (m *Machine) Call(ctx context.Context, class, method string, args ...Value)
 
 // CallMethod creates an object of a class with its constructor without
 // arguments and calls a method without arguments on it, for test methods.
-func (m *Machine) CallMethod(ctx context.Context, class, method string) error {
+func (m *Machine) CallMethod(ctx context.Context, class, method string) (err error) {
+	defer recoverInto("vm.CallMethod", &err)
 	c := m.image.Class(class)
 	if c == nil {
 		return fmt.Errorf("vm: unknown class %s", class)
@@ -227,7 +233,7 @@ func (m *Machine) CallMethod(ctx context.Context, class, method string) error {
 	if _, err := m.run(c.Ctor, obj, nil, nil); err != nil {
 		return err
 	}
-	_, err := m.run(mi.Func, obj, nil, nil)
+	_, err = m.run(mi.Func, obj, nil, nil)
 	return err
 }
 
@@ -241,6 +247,32 @@ type thrown struct {
 
 func (t *thrown) Error() string { return "exception" }
 
+// recovered turns a panic recovered in the VM into an error. A
+// *LimitError is the control flow of alloc and checkLength and stays as it
+// is; anything else is a defect of the kernel, logged with its stack and
+// returned as *rterr.Internal.
+func recovered(op string, r any) error {
+	if l, ok := r.(*LimitError); ok {
+		return l
+	}
+	stack := string(debug.Stack())
+	slog.Error("panic in the vm", "op", op, "panic", r, "stack", stack)
+	return &rterr.Internal{Op: op, Value: r, Stack: stack}
+}
+
+// recoverInto guards an exported entry point of the VM that runs outside
+// exec, such as New or FromJSON, or calls into it: a panic becomes the
+// error of the entry point. It must be deferred directly.
+func recoverInto(op string, err *error) {
+	if r := recover(); r != nil {
+		*err = recovered(op, r)
+	}
+}
+
+// alloc counts allocated bytes. Exceeding the limit panics with a
+// *LimitError: this is control flow, not a defect. exec recovers it and
+// returns it as its error, and the guarded entry points (recoverInto) do
+// the same for allocations outside exec, so it never leaves the package.
 func (m *Machine) alloc(n int64) {
 	m.mem += n
 	if m.mem > m.opts.MaxMemory {
@@ -326,14 +358,13 @@ func (m *Machine) exec(fn *LinkedFunc, me Value, args []Value, cl *Closure) (res
 		}
 	}()
 
+	// A limit error ends the execution; any other panic is a defect of the
+	// kernel and becomes *rterr.Internal. Neither is an exception, so
+	// package code cannot catch them, and the frames above return the error
+	// unchanged.
 	defer func() {
 		if r := recover(); r != nil {
-			switch x := r.(type) {
-			case *LimitError:
-				result, exc, err = Value{}, nil, x
-			default:
-				panic(r)
-			}
+			result, exc, err = Value{}, nil, recovered("vm "+fn.Def.Name, r)
 		}
 	}()
 
@@ -1089,6 +1120,8 @@ func (m *Machine) decErr(err error) *thrown {
 	return m.fail("/RT/OVERFLOW", "the number has more than %d digits", dec.MaxDigits)
 }
 
+// checkLength panics with a *LimitError like alloc, with the same
+// recovery in exec and at the guarded entry points.
 func (m *Machine) checkLength(n int) *thrown {
 	if n > m.opts.MaxCollectionLength {
 		panic(&LimitError{Limit: "collection length", Msg: fmt.Sprintf("a string or collection exceeds %d elements", m.opts.MaxCollectionLength)})

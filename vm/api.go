@@ -26,7 +26,8 @@ import (
 
 // NewObject creates an object of a class with its constructor without
 // arguments.
-func (m *Machine) NewObject(ctx context.Context, class string) (Value, error) {
+func (m *Machine) NewObject(ctx context.Context, class string) (_ Value, err error) {
+	defer recoverInto("vm.NewObject", &err)
 	c := m.image.Class(class)
 	if c == nil || c.Ctor == nil {
 		return Value{}, fmt.Errorf("vm: %s is no class with a constructor", class)
@@ -44,7 +45,8 @@ func (m *Machine) NewObject(ctx context.Context, class string) (Value, error) {
 
 // NewNative creates an object of a native class that carries the Go
 // value v.
-func (m *Machine) NewNative(class string, v any) (Value, error) {
+func (m *Machine) NewNative(class string, v any) (_ Value, err error) {
+	defer recoverInto("vm.NewNative", &err)
 	c := m.image.Class(class)
 	if c == nil {
 		return Value{}, fmt.Errorf("vm: unknown class %s", class)
@@ -70,7 +72,8 @@ func (m *Machine) nativeType(class string) (reflect.Type, bool) {
 
 // Invoke calls an instance method of an object with arguments, through
 // the method table of its class.
-func (m *Machine) Invoke(ctx context.Context, obj Value, method string, args ...Value) (Value, error) {
+func (m *Machine) Invoke(ctx context.Context, obj Value, method string, args ...Value) (_ Value, err error) {
+	defer recoverInto("vm.Invoke", &err)
 	r := obj.record()
 	if r == nil || r.Class == nil {
 		return Value{}, fmt.Errorf("vm: %s is called on no object", method)

@@ -138,6 +138,7 @@ func init() {
 	})
 	register("UNDECLARED", "()", func(c *native.Context) error { return native.Raise("/TRTEST/FAILED", "not declared", 1) })
 	register("BROKEN", "() returns STRING", func(c *native.Context) (string, error) { return "", errors.New("the disk is full") })
+	// A deliberate panic: tests check that it becomes /RT/NATIVE_ERROR.
 	register("PANIC", "()", func(c *native.Context) error { panic("something impossible") })
 	notify := func(c *native.Context, session native.Session, text string) error {
 		payload, _ := json.Marshal(text)

@@ -113,6 +113,10 @@ var (
 // Register adds a native method. It panics when the registration is
 // malformed or registered twice: that is a programming error of the
 // kernel, found by its tests.
+// Registrations come from init functions of the kernel's Go code with
+// literal arguments, never from package content, HTTP input or the
+// database, so the panic is a programming error found when the binary
+// starts.
 func (r *Registry) Register(m Method) {
 	if m.Package == "" || !strings.HasPrefix(m.Class, model.Namespace(m.Package)) || m.Method == "" || m.Func == nil {
 		panic(fmt.Sprintf("native: incomplete registration %s", m.Key()))
@@ -141,6 +145,7 @@ func (r *Registry) Register(m Method) {
 
 // RegisterClass declares a native class whose instances carry Go values
 // of the type of example, a typed nil pointer such as (*stylesheet)(nil).
+// It panics like Register on a malformed or duplicate registration.
 func (r *Registry) RegisterClass(pkg model.PackageID, class string, example any) {
 	t := reflect.TypeOf(example)
 	if t == nil || t.Kind() != reflect.Pointer || !strings.HasPrefix(class, model.Namespace(pkg)) {

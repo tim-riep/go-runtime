@@ -164,7 +164,8 @@ func (m *Machine) extensionError(xe *native.ExtensionError) *thrown {
 // not commit or roll back the default session. after sees the result of
 // every class and may stop the chain with an error.
 func (m *Machine) ChainJSON(ctx context.Context, point string, classes []string, method string, commitAllowed bool, arg json.RawMessage,
-	after func(i int, out json.RawMessage) error) (json.RawMessage, error) {
+	after func(i int, out json.RawMessage) error) (_ json.RawMessage, err error) {
+	defer recoverInto("vm.ChainJSON", &err)
 	for i, class := range classes {
 		obj, err := m.NewObject(ctx, class)
 		if err != nil {
@@ -175,7 +176,7 @@ func (m *Machine) ChainJSON(ctx context.Context, point string, classes []string,
 			return nil, fmt.Errorf("vm: %s has no method %s with one parameter and a result", class, method)
 		}
 		f := mi.Func
-		in, err := m.FromJSON(f.Prog.P, f.Def.ParamTypes[0], arg)
+		in, err := m.fromJSON(f.Prog.P, f.Def.ParamTypes[0], arg)
 		if err != nil {
 			return nil, fmt.Errorf("vm: the argument of %s.%s: %w", class, method, err)
 		}
@@ -190,7 +191,7 @@ func (m *Machine) ChainJSON(ctx context.Context, point string, classes []string,
 		if err != nil {
 			return nil, err
 		}
-		out, err := m.ToJSON(f.Prog.P, f.Def.Result, r)
+		out, err := m.toJSON(f.Prog.P, f.Def.Result, r)
 		if err != nil {
 			return nil, err
 		}
@@ -205,7 +206,8 @@ func (m *Machine) ChainJSON(ctx context.Context, point string, classes []string,
 // CallObjectJSON creates an object of class with its constructor without
 // parameters and calls its instance method with one argument in JSON. It
 // returns the result in JSON, or null for a method without result.
-func (m *Machine) CallObjectJSON(ctx context.Context, class, method string, arg json.RawMessage) (json.RawMessage, error) {
+func (m *Machine) CallObjectJSON(ctx context.Context, class, method string, arg json.RawMessage) (_ json.RawMessage, err error) {
+	defer recoverInto("vm.CallObjectJSON", &err)
 	obj, err := m.NewObject(ctx, class)
 	if err != nil {
 		return nil, err
@@ -215,7 +217,7 @@ func (m *Machine) CallObjectJSON(ctx context.Context, class, method string, arg 
 		return nil, fmt.Errorf("vm: %s has no method %s with one parameter", class, method)
 	}
 	f := mi.Func
-	in, err := m.FromJSON(f.Prog.P, f.Def.ParamTypes[0], arg)
+	in, err := m.fromJSON(f.Prog.P, f.Def.ParamTypes[0], arg)
 	if err != nil {
 		return nil, fmt.Errorf("vm: the argument of %s.%s: %w", class, method, err)
 	}
@@ -227,5 +229,5 @@ func (m *Machine) CallObjectJSON(ctx context.Context, class, method string, arg 
 	if f.Def.Result < 0 {
 		return json.RawMessage("null"), nil
 	}
-	return m.ToJSON(f.Prog.P, f.Def.Result, r)
+	return m.toJSON(f.Prog.P, f.Def.Result, r)
 }

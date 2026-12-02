@@ -10,6 +10,9 @@ public class /TRHTTP/NOTES_API implements /TRBASE/HTTP_HANDLER
     note.NOTE_ID = UUID.RANDOM()
     note.TEXT = request.QUERY("text") default "-"
     insert note
+    if request.QUERY("log") is not null
+      log info "note stored"
+    end
     if request.QUERY("fail") is not null
       var list = new array of INT4
       list.REMOVE(1)
