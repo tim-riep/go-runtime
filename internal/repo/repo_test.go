@@ -1,0 +1,401 @@
+// Copyright 2026 The go-runtime Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package repo_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/tim-riep/go-runtime/dialect"
+	"github.com/tim-riep/go-runtime/dialect/postgres"
+	"github.com/tim-riep/go-runtime/dialect/sqlite"
+	"github.com/tim-riep/go-runtime/internal/diff"
+	"github.com/tim-riep/go-runtime/internal/kernelschema"
+	"github.com/tim-riep/go-runtime/internal/repo"
+	"github.com/tim-riep/go-runtime/internal/testutil"
+	"github.com/tim-riep/go-runtime/kernel"
+	"github.com/tim-riep/go-runtime/model"
+)
+
+func TestMain(m *testing.M) {
+	testutil.LimitParallel()
+	os.Exit(m.Run())
+}
+
+// env is an initialized database with packages installed by the kernel,
+// and a repository on the same connection pool.
+type env struct {
+	t   *testing.T
+	ctx context.Context
+	d   dialect.Dialect
+	db  *sql.DB
+	r   *repo.Repo
+}
+
+// forEachDB runs fn against a fresh database of every available dialect
+// in which the kernel installed pkgs.
+func forEachDB(t *testing.T, pkgs func(t *testing.T) []*model.Package, fn func(e *env)) {
+	for _, db := range testutil.Databases(t) {
+		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			k, err := kernel.Open(ctx, db.DSN)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { k.Close() })
+			if _, err := k.Init(ctx, kernel.Options{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := k.Languages().Add(ctx, "de", ""); err != nil {
+				t.Fatal(err)
+			}
+			if p := pkgs(t); len(p) > 0 {
+				if _, err := k.Install(ctx, p, kernel.Options{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var d dialect.Dialect = sqlite.New()
+			if db.Name == "postgres" {
+				d = postgres.New()
+			}
+			fn(&env{t: t, ctx: ctx, d: d, db: k.DB(), r: repo.New(d)})
+		})
+	}
+}
+
+func (e *env) load() *model.Schema {
+	e.t.Helper()
+	s, err := e.r.Load(e.ctx, e.db)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return s
+}
+
+// write writes s in a DDL transaction, as the kernel does.
+func (e *env) write(s *model.Schema) {
+	e.t.Helper()
+	err := e.d.Transact(e.ctx, e.db, dialect.TxOptions{DDL: true}, func(tx *sql.Tx) error {
+		for _, r := range s.SortedAssetRepositories() {
+			for _, p := range r.Paths() {
+				for _, c := range r.Entries[p].Contents() {
+					if err := e.r.StoreContent(e.ctx, tx, c); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return e.r.Write(e.ctx, tx, s)
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func examples(t *testing.T) []*model.Package {
+	return []*model.Package{testutil.Example(t, "TRDEMOFIN"), testutil.Example(t, "TRDEMOORDER")}
+}
+
+// families returns the JSON of the object families that the repository
+// stores, by family.
+func families(t *testing.T, s *model.Schema) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for name, v := range map[string]any{
+		"domains": s.Domains, "data elements": s.DataElements, "tables": s.Tables, "structures": s.Structures,
+		"array types": s.ArrayTypes, "extensions": s.SortedExtensions(), "services": s.Services, "roles": s.Roles,
+		"authorization objects": s.AuthorizationObjects, "extension points": s.ExtensionPoints,
+		"implementations": s.Implementations, "number ranges": s.NumberRanges, "business objects": s.BusinessObjects,
+		"asset repositories": s.SortedAssetRepositories(), "object types": s.ObjectTypes, "objects": s.Objects,
+	} {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[name] = string(b)
+	}
+	return out
+}
+
+// TestRoundtrip writes a loaded repository back and loads it again: nothing
+// may change, also when it is written twice.
+func TestRoundtrip(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, examples, func(e *env) {
+		s1 := e.load()
+		if s1.Tables["/TRDEMOFIN/COMPANIES"] == nil || s1.Packages["TRDEMOORDER"] == nil || s1.Packages["TRBASE"] == nil {
+			e.t.Fatalf("packages missing: %v", s1.PackageIDs())
+		}
+		e.write(s1)
+		s2 := e.load()
+		if changes := diff.Diff(s1, s2); len(changes) != 0 {
+			e.t.Errorf("changes after writing: %v", changes)
+		}
+		if changes := diff.Diff(s2, s1); len(changes) != 0 {
+			e.t.Errorf("changes after writing, reversed: %v", changes)
+		}
+		f1, f2 := families(e.t, s1), families(e.t, s2)
+		for name := range f1 {
+			if f1[name] != f2[name] {
+				e.t.Errorf("%s differ after writing:\n%s\n%s", name, f1[name], f2[name])
+			}
+		}
+		for _, id := range s1.PackageIDs() {
+			p1, p2 := s1.Packages[id], s2.Packages[id]
+			m1, _ := json.Marshal(p1.Manifest)
+			var m2 []byte
+			if p2 != nil {
+				m2, _ = json.Marshal(p2.Manifest)
+			}
+			if p2 == nil || string(m1) != string(m2) || !p1.InstalledAt.Equal(p2.InstalledAt) || !p1.UpdatedAt.Equal(p2.UpdatedAt) {
+				e.t.Errorf("package %s: %+v, read back %+v", id, p1, p2)
+			}
+		}
+
+		e.write(s2)
+		s3 := e.load()
+		if f3 := families(e.t, s3); !mapsEqual(f2, f3) {
+			e.t.Error("writing twice changes the repository")
+		}
+	})
+}
+
+func mapsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// nullPackage writes a package whose descriptions, defaults and texts are
+// absent, null or "".
+func nullPackage(t *testing.T) []*model.Package {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "TRREPOTEST")
+	w := func(rel, doc string) { testutil.WriteFile(t, dir, rel, []byte(doc)) }
+	w("manifest.json", `{"id":"TRREPOTEST","version":"1.0.0"}`)
+	w("schema/domains/ID.json", `{"name":"/TRREPOTEST/ID","type":"INT4"}`)
+	w("schema/domains/NO_DESC.json", `{"name":"/TRREPOTEST/NO_DESC","type":"CHAR","length":5}`)
+	w("schema/domains/EMPTY_DESC.json", `{"name":"/TRREPOTEST/EMPTY_DESC","type":"CHAR","length":5,"description":""}`)
+	w("schema/domains/NULL_DEFAULT.json", `{"name":"/TRREPOTEST/NULL_DEFAULT","type":"INT4","default":null}`)
+	w("schema/domains/EMPTY_DEFAULT.json", `{"name":"/TRREPOTEST/EMPTY_DEFAULT","type":"STRING","default":"","allowEmpty":true}`)
+	w("schema/domains/STRICT.json", `{"name":"/TRREPOTEST/STRICT","type":"STRING","allowEmpty":false}`)
+	w("schema/data-elements/NO_DESC.json", `{"name":"/TRREPOTEST/NO_DESC","domain":"/TRREPOTEST/NO_DESC",
+		"texts":{"en":{"short":"S","medium":"M","long":"L","heading":"H"}}}`)
+	w("schema/data-elements/EMPTY_DESC.json", `{"name":"/TRREPOTEST/EMPTY_DESC","domain":"/TRREPOTEST/NO_DESC",
+		"texts":{"en":{"short":"S","medium":"M","long":"L","heading":"H","description":""}}}`)
+	w("schema/tables/VALUES.json", `{"name":"/TRREPOTEST/VALUES","tenantSpecific":false,"dataClass":"configuration",
+		"fields":[
+			{"name":"ID","domain":"/TRREPOTEST/ID"},
+			{"name":"NO_DESC","domain":"/TRREPOTEST/NO_DESC"},
+			{"name":"EMPTY_DESC","domain":"/TRREPOTEST/NO_DESC","description":""},
+			{"name":"D_NULL","domain":"/TRREPOTEST/NO_DESC","default":null},
+			{"name":"D_EMPTY","domain":"/TRREPOTEST/NO_DESC","default":""},
+			{"name":"D_VALUE","domain":"/TRREPOTEST/NO_DESC","default":"x"},
+			{"name":"D_DOMAIN","domain":"/TRREPOTEST/NULL_DEFAULT"},
+			{"name":"BY_ELEMENT","dataElement":"/TRREPOTEST/EMPTY_DESC"}],
+		"primaryKey":["ID"]}`)
+	return []*model.Package{testutil.LoadDir(t, dir)}
+}
+
+// TestNullAndEmpty checks that none, null and "" come back unchanged.
+func TestNullAndEmpty(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, nullPackage, func(e *env) {
+		for round := range 2 {
+			s := e.load()
+			check := func(what string, got, want any) {
+				e.t.Helper()
+				if got != want {
+					e.t.Errorf("round %d, %s: %#v, want %#v", round, what, got, want)
+				}
+			}
+			check("domain without description", s.Domains["/TRREPOTEST/NO_DESC"].Description, model.None[string]())
+			check("domain with description \"\"", s.Domains["/TRREPOTEST/EMPTY_DESC"].Description, model.Some(""))
+			check("domain without default", s.Domains["/TRREPOTEST/NO_DESC"].Default, model.NoDefault())
+			check("domain default null", s.Domains["/TRREPOTEST/NULL_DEFAULT"].Default, model.NullDefault())
+			check("domain default \"\"", s.Domains["/TRREPOTEST/EMPTY_DEFAULT"].Default, model.ValueDefault(""))
+			check("allowEmpty absent", s.Domains["/TRREPOTEST/NO_DESC"].AllowEmpty, model.None[bool]())
+			check("allowEmpty true", s.Domains["/TRREPOTEST/EMPTY_DEFAULT"].AllowEmpty, model.Some(true))
+			check("allowEmpty false", s.Domains["/TRREPOTEST/STRICT"].AllowEmpty, model.Some(false))
+			check("text without description", s.DataElements["/TRREPOTEST/NO_DESC"].Texts["en"].Description, model.None[string]())
+			check("text with description \"\"", s.DataElements["/TRREPOTEST/EMPTY_DESC"].Texts["en"].Description, model.Some(""))
+
+			tbl := s.Tables["/TRREPOTEST/VALUES"]
+			check("table description", tbl.Description, model.None[string]())
+			for name, want := range map[string]model.Default{
+				"NO_DESC": model.NoDefault(), "D_NULL": model.NullDefault(), "D_EMPTY": model.ValueDefault(""),
+				"D_VALUE": model.ValueDefault("x"), "D_DOMAIN": model.NoDefault(),
+			} {
+				check("default of "+name, tbl.Field(name).Default, want)
+			}
+			check("field without description", tbl.Field("NO_DESC").Description, model.None[string]())
+			check("field with description \"\"", tbl.Field("EMPTY_DESC").Description, model.Some(""))
+			check("field by data element", tbl.Field("BY_ELEMENT").DataElement, model.Some("/TRREPOTEST/EMPTY_DESC"))
+			check("domain of a field by data element", tbl.Field("BY_ELEMENT").Domain, "")
+
+			phys := s.Physical().Tables["/TRREPOTEST/VALUES"]
+			check("resolved domain default null", phys.Field("D_DOMAIN").ResolvedDefault, model.NullDefault())
+			check("resolved no default", phys.Field("NO_DESC").ResolvedDefault, model.NoDefault())
+			e.write(s)
+		}
+	})
+}
+
+func none(t *testing.T) []*model.Package { return nil }
+
+func TestLog(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, none, func(e *env) {
+		before, err := e.r.ReadLog(e.ctx, e.db)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		at := time.Date(2030, 1, 2, 3, 4, 5, 123456000, time.UTC)
+		entries := []*repo.LogEntry{
+			{Operation: "INSTALL", Target: model.None[string](), StartedAt: at, FinishedAt: at.Add(time.Second), Status: repo.StatusSuccess,
+				Message: model.None[string](),
+				Packages: []repo.LogPackage{{ID: "TRA", From: model.None[string](), To: model.Some("1.0.0")},
+					{ID: "TRB", From: model.Some(""), To: model.None[string]()}},
+				Statements: []repo.LogStatement{{SQL: "CREATE TABLE b", Destructive: false}, {SQL: "DROP TABLE a", Destructive: true},
+					{SQL: "SELECT 'x'"}}},
+			{ID: repo.NewID(), Operation: "TENANT_DELETE", Target: model.Some(""), StartedAt: at.Add(time.Minute), FinishedAt: at.Add(time.Minute),
+				Status: repo.StatusFailed, Message: model.Some("")},
+		}
+		for _, le := range entries {
+			if err := e.r.WriteLog(e.ctx, e.db, le); err != nil {
+				e.t.Fatal(err)
+			}
+		}
+		if entries[0].ID == "" {
+			e.t.Fatal("no ID assigned")
+		}
+		got, err := e.r.ReadLog(e.ctx, e.db)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if len(got) != len(before)+2 {
+			e.t.Fatalf("%d entries, want %d", len(got), len(before)+2)
+		}
+		// Newest first.
+		for i, want := range []*repo.LogEntry{entries[1], entries[0]} {
+			g := got[i]
+			if g.ID != want.ID || g.Operation != want.Operation || g.Target != want.Target || g.Message != want.Message ||
+				g.Status != want.Status || !g.StartedAt.Equal(want.StartedAt) || !g.FinishedAt.Equal(want.FinishedAt) {
+				e.t.Errorf("entry %d: %+v, want %+v", i, g, want)
+			}
+			if !slices.Equal(g.Packages, want.Packages) || !slices.Equal(g.Statements, want.Statements) {
+				e.t.Errorf("entry %d: packages %+v statements %+v, want %+v %+v", i, g.Packages, g.Statements, want.Packages, want.Statements)
+			}
+		}
+	})
+}
+
+func TestTenants(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, none, func(e *env) {
+		at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+		for _, tn := range []repo.Tenant{{ID: "B", Description: model.Some(""), CreatedAt: at}, {ID: "A", CreatedAt: at}} {
+			if err := e.r.InsertTenant(e.ctx, e.db, tn); err != nil {
+				e.t.Fatal(err)
+			}
+		}
+		if err := e.r.InsertTenant(e.ctx, e.db, repo.Tenant{ID: "A", CreatedAt: at}); err == nil {
+			e.t.Error("duplicate tenant accepted")
+		}
+		got, err := e.r.Tenants(e.ctx, e.db)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if len(got) != 2 || got[0].ID != "A" || got[0].Description.Valid() || got[1].Description != model.Some("") || !got[1].CreatedAt.Equal(at) {
+			e.t.Errorf("tenants %+v", got)
+		}
+	})
+}
+
+func TestVersionsAndNames(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, examples, func(e *env) {
+		v, err := e.r.KernelVersion(e.ctx, e.db)
+		if err != nil || v != kernelschema.Latest() {
+			e.t.Fatalf("version %d, %v; want %d", v, err, kernelschema.Latest())
+		}
+		if err := e.r.AddMigration(e.ctx, e.db, v+1, time.Now().Truncate(time.Microsecond)); err != nil {
+			e.t.Fatal(err)
+		}
+		if v2, err := e.r.KernelVersion(e.ctx, e.db); err != nil || v2 != v+1 {
+			e.t.Errorf("version after migration %d, %v", v2, err)
+		}
+		problems, err := e.r.CheckGeneratedNames(e.ctx, e.db)
+		if err != nil || len(problems) != 0 {
+			e.t.Errorf("generated names: %v, %v", problems, err)
+		}
+	})
+	for _, db := range testutil.Databases(t) {
+		d := dialect.Dialect(sqlite.New())
+		if db.Name == "postgres" {
+			d = postgres.New()
+		}
+		conn, err := d.Open(target(db))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := repo.New(d).KernelVersion(context.Background(), conn)
+		conn.Close()
+		if err != nil || v != 0 {
+			t.Errorf("%s: version of an empty database %d, %v", db.Name, v, err)
+		}
+	}
+}
+
+func target(db testutil.Database) string {
+	if db.Name == "sqlite" {
+		return db.DSN[len("sqlite:"):]
+	}
+	return db.DSN
+}
+
+func TestNewID(t *testing.T) {
+	pattern := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	prev := ""
+	seen := map[string]bool{}
+	for range 10000 {
+		id := repo.NewID()
+		if !pattern.MatchString(id) {
+			t.Fatalf("%s is no version 7 UUID", id)
+		}
+		if id <= prev {
+			t.Fatalf("%s does not follow %s", id, prev)
+		}
+		if seen[id] {
+			t.Fatalf("%s repeated", id)
+		}
+		seen[id] = true
+		prev = id
+	}
+}
