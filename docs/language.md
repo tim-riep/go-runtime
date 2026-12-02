@@ -400,7 +400,7 @@ members stay within their package.
 ## Extension points
 
 An extension point is a place in the code of a package where implementations of other
-packages run (see the README for the files of extension points and implementations).
+packages run (see [Extension points](rules.md#extension-points) for the files of extension points and implementations).
 `extension point NAME filters FIELD = value, ...` selects the implementations for the
 filter values and gives a value on which the methods of the interface of the extension
 point are called:
@@ -676,7 +676,7 @@ end
 
 ## Business objects and entity statements
 
-A business object (see the README for its file) combines a root table and dependent tables,
+A business object (see [Business objects](rules.md#business-objects) for its file) combines a root table and dependent tables,
 its entities, into one object with fixed behavior. Code changes these tables only with
 entity statements; `insert`, `update`, `delete`, `update ... set` and `delete from` on them
 are rejected by the compiler, also in the own package, while `select` stays.
@@ -903,7 +903,7 @@ with status, language, default tenant and tenants as far as `/TRBASE/USER_ADMIN`
 
 ## Objects of package-defined types
 
-`/TRBASE/OBJECTS` reads the objects of types that packages define (see the README). Code
+`/TRBASE/OBJECTS` reads the objects of types that packages define (see [Object types and objects](rules.md#object-types-and-objects)). Code
 reads the objects of types that its package defines or whose package it requires; others
 raise `/TRBASE/OBJECT_TYPE_NOT_VISIBLE`.
 
@@ -926,7 +926,7 @@ end
 
 ## Number ranges
 
-`/TRBASE/NUMBER_RANGE` gives the numbers of number range objects (see the README) from the
+`/TRBASE/NUMBER_RANGE` gives the numbers of number range objects (see [Number ranges](rules.md#number-ranges)) from the
 intervals of the tenant of the execution:
 
 ```
@@ -962,7 +962,7 @@ session. Moving the current number back and deleting an interval that gave numbe
 
 ## Asset repositories
 
-`/TRBASE/ASSET_REPOSITORY` reads the asset repositories of packages (see the README for
+`/TRBASE/ASSET_REPOSITORY` reads the asset repositories of packages (see [Asset repositories](rules.md#asset-repositories) for
 their format). An object stands for one repository:
 
 ```
@@ -1033,7 +1033,7 @@ end
 ## Reflector
 
 `/TRBASE/REFLECTOR` describes objects of the schema at runtime; in this version
-authorization objects (see the README), the activities of the kernel and extension points.
+authorization objects (see [Authorization objects](rules.md#authorization-objects)), the activities of the kernel and extension points.
 
 ```
 var obj = /TRBASE/REFLECTOR.AUTHORIZATION_OBJECT("/TRDEMOFIN/COMPANY")
@@ -1363,7 +1363,7 @@ var saved = report.SAVE()
 
 ## Handlers of http services
 
-A handler of a service node (see the README) implements `/TRBASE/HTTP_HANDLER`:
+A handler of a service node (see [HTTP services](http.md#http-services)) implements `/TRBASE/HTTP_HANDLER`:
 
 ```
 public class /TRDEMOFIN/COMPANY_API implements /TRBASE/HTTP_HANDLER

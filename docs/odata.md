@@ -46,7 +46,7 @@ the business objects. A package writes no code for it.
   `/TRBASE/CONFIGURATION` with the activity `READ`, the table as `BUSINESS_OBJECT` and its
   data class.
 
-- `objectType` offers the objects of a type that a package defines (see the README), of the
+- `objectType` offers the objects of a type that a package defines (see [Object types and objects](rules.md#object-types-and-objects)), of the
   own package or a package it requires, read only: `NAME` as key, `PACKAGE_ID`, `HASH` and
   the components of the content, nested structures as complex types and arrays as
   collections. The kernel reads them from the schema it runs with and evaluates `$filter`,
@@ -325,7 +325,7 @@ Not supported: `$batch`, drafts, `$search`, `$apply` and aggregation, lambda ope
 delta queries, functions, `$levels` and options other than `$select` in `$expand`, paths to
 single properties and `$value`, `$ref` and `@odata.bind`, media entities and streams, OData
 Version 2, XML and Atom payloads. Browsers sign in with the session of `/rt/session` (see
-the README); requests of a session that change something send the header `X-CSRF-Token`.
+[Users and signing in](http.md#users-and-signing-in)); requests of a session that change something send the header `X-CSRF-Token`.
 
 The tests check the metadata documents in JSON against the JSON Schema of CSDL 4.01 of
 OASIS (`testdata/odata/oasis`).

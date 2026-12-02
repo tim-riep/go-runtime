@@ -16,7 +16,7 @@
 import { defineConfig } from 'vitest/config';
 
 // Browser tests of the built package against rt serve: test/e2e/setup.ts
-// builds rt, sets up a database as the README describes and serves it.
+// builds rt, sets up a database as docs/user-interface.md describes and serves it.
 export default defineConfig({
   test: {
     name: 'e2e',

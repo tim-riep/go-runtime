@@ -13,7 +13,7 @@
 // limitations under the License.
 
 
-// Sets up go-runtime for the browser tests as the README describes: a new
+// Sets up go-runtime for the browser tests as docs/user-interface.md describes: a new
 // SQLite database, TRUI, the built TRFRONTEND, TRDEMOFIN, TRDEMOOTTO and their UI
 // packages, active nodes and services, the users clara and admin, and
 // rt serve on a free port. TRUI comes from TRUI_PACKAGE, a directory or ZIP
