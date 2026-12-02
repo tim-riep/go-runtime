@@ -513,7 +513,11 @@ func literalFor(p *Property, l Literal) (Literal, *Error) {
 		if l.Kind != LitDate {
 			return wrong()
 		}
-		if _, err := time.Parse(model.DateLayout, l.Text); err != nil {
+		t, err := time.Parse(model.DateLayout, l.Text)
+		if err == nil {
+			err = model.CheckYear(t)
+		}
+		if err != nil {
 			return Literal{}, Errorf(http.StatusBadRequest, CodeInvalidValue, p.Name, err.Error())
 		}
 	case model.Timestamp:
@@ -525,6 +529,9 @@ func literalFor(p *Property, l Literal) (Literal, *Error) {
 			if t, err = time.Parse("2006-01-02T15:04Z07:00", l.Text); err != nil {
 				return Literal{}, Errorf(http.StatusBadRequest, CodeInvalidValue, p.Name, err.Error())
 			}
+		}
+		if err := model.CheckYear(t.UTC()); err != nil {
+			return Literal{}, Errorf(http.StatusBadRequest, CodeInvalidValue, p.Name, err.Error())
 		}
 		text = t.UTC().Format(model.TimestampLayout)
 	case model.UUID:

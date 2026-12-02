@@ -241,6 +241,9 @@ func DecodeValue(d *model.Domain, raw json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, valueError("expected a date YYYY-MM-DD")
 		}
+		if err := model.CheckYear(t); err != nil {
+			return nil, valueError(err.Error())
+		}
 		return t, nil
 	case model.Timestamp:
 		s, err := str()
@@ -250,6 +253,9 @@ func DecodeValue(d *model.Domain, raw json.RawMessage) (any, error) {
 		t, err := time.Parse(time.RFC3339Nano, s)
 		if err != nil {
 			return nil, valueError("expected a timestamp with time zone")
+		}
+		if err := model.CheckYear(t.UTC()); err != nil {
+			return nil, valueError(err.Error())
 		}
 		return t.UTC(), nil
 	case model.UUID:

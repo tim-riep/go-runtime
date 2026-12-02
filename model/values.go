@@ -32,6 +32,23 @@ const (
 	TimestampLayout = "2006-01-02T15:04:05.000000Z"
 )
 
+// The range of years that dates and timestamps may have. Every supported
+// database stores it, and the canonical text forms have four-digit years.
+const (
+	MinYear = 1
+	MaxYear = 9999
+)
+
+// CheckYear rejects a date or timestamp whose year, in UTC for timestamps,
+// lies outside MinYear to MaxYear. Callers pass dates as parsed and
+// timestamps converted to UTC.
+func CheckYear(t time.Time) error {
+	if y := t.Year(); y < MinYear || y > MaxYear {
+		return fmt.Errorf("year %d is outside the supported range %04d to %04d", y, MinYear, MaxYear)
+	}
+	return nil
+}
+
 var (
 	decimalPattern = regexp.MustCompile(`^([+-]?)([0-9]+)(?:\.([0-9]+))?$`)
 	uuidPattern    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -107,6 +124,9 @@ func (d *Domain) Canonical(s string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%q is not a date in the form YYYY-MM-DD", s)
 		}
+		if err := CheckYear(t); err != nil {
+			return "", fmt.Errorf("%q: %w", s, err)
+		}
 		return t.Format(DateLayout), nil
 	case Timestamp:
 		t, err := time.Parse(time.RFC3339Nano, s)
@@ -132,12 +152,17 @@ func (d *Domain) Canonical(s string) (string, error) {
 }
 
 // FormatTimestamp returns the canonical form of t in UTC with microsecond
-// precision. Finer precision is rejected rather than rounded.
+// precision. Finer precision is rejected rather than rounded, and so is a
+// year outside MinYear to MaxYear in UTC.
 func FormatTimestamp(t time.Time) (string, error) {
 	if t.Nanosecond()%1000 != 0 {
 		return "", errors.New("timestamps support microsecond precision only")
 	}
-	return t.UTC().Format(TimestampLayout), nil
+	t = t.UTC()
+	if err := CheckYear(t); err != nil {
+		return "", err
+	}
+	return t.Format(TimestampLayout), nil
 }
 
 func canonicalDecimal(s string, precision, scale int) (string, error) {

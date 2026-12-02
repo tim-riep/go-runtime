@@ -43,6 +43,9 @@ func Canonicalize(d *model.Domain, v any) (string, error) {
 	case time.Time:
 		switch d.Type {
 		case model.Date:
+			if err := model.CheckYear(x); err != nil {
+				return "", err
+			}
 			return x.Format(model.DateLayout), nil
 		case model.Timestamp:
 			return model.FormatTimestamp(x)

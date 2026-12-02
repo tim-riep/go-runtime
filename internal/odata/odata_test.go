@@ -15,6 +15,7 @@
 package odata_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -95,5 +96,40 @@ func TestDateLiteralsAreDates(t *testing.T) {
 	}
 	if p, e := odata.ParsePath(companyModel(t), "ExchangeRates(FROM_CURRENCY='EUR',TO_CURRENCY='USD',VALID_FROM=2026-02-30)"); e == nil {
 		t.Errorf("key with a wrong date: %+v", p)
+	}
+}
+
+// Year 0000 matches the pattern of a date and parses in Go, but no
+// database stores it; neither does a timestamp that reaches it in UTC.
+func TestDateLiteralsStayInTheYearRange(t *testing.T) {
+	items := itemsModel(t).Set("Items").Type
+	for _, filter := range []string{
+		"DUE_ON eq 0000-01-01", "DUE_ON in (2026-01-01, 0000-12-31)",
+		"DONE_AT eq 0000-06-01T00:00:00Z", "DONE_AT lt 0001-01-01T00:30:00+01:00",
+		"DONE_AT gt 9999-12-31T23:00:00-05:00",
+	} {
+		if x, e := odata.ParseFilter(filter, items); e == nil || e.Status != http.StatusBadRequest || e.Code != odata.CodeInvalidValue {
+			t.Errorf("%s: %+v %v", filter, x, e)
+		}
+	}
+	for _, filter := range []string{"DUE_ON eq 0001-01-01", "DUE_ON eq 9999-12-31", "DONE_AT ge 0001-01-01T00:00:00Z", "DONE_AT le 9999-12-31T23:59:59.999999Z"} {
+		if _, e := odata.ParseFilter(filter, items); e != nil {
+			t.Errorf("%s: %v", filter, e)
+		}
+	}
+	if p, e := odata.ParsePath(companyModel(t), "ExchangeRates(FROM_CURRENCY='EUR',TO_CURRENCY='USD',VALID_FROM=0000-01-01)"); e == nil {
+		t.Errorf("key in year 0000: %+v", p)
+	}
+	date, ts := &model.Domain{Type: model.Date}, &model.Domain{Type: model.Timestamp}
+	for _, c := range []struct {
+		d   *model.Domain
+		raw string
+	}{{date, `"0000-01-01"`}, {ts, `"0000-01-01T00:00:00Z"`}, {ts, `"0001-01-01T00:00:00+01:00"`}, {ts, `"9999-12-31T23:00:00-05:00"`}} {
+		if v, err := odata.DecodeValue(c.d, json.RawMessage(c.raw)); err == nil {
+			t.Errorf("body value %s: %v", c.raw, v)
+		}
+	}
+	if _, err := odata.DecodeValue(date, json.RawMessage(`"0001-01-01"`)); err != nil {
+		t.Error(err)
 	}
 }
