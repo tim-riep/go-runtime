@@ -256,8 +256,8 @@ func (d *Dialect) PlanChanges(cur, want *model.Physical, changes []plan.Change) 
 			action := "ALTER COLUMN " + col + " TYPE " + typ
 			// An explicit cast would silently truncate strings, so USING is
 			// only added when the base type changes.
-			if cur.Domain(cur.Tables[t].Field(ch.Column)).Type != want.Domain(f).Type {
-				action += " USING " + col + "::" + typ
+			if from, to := cur.Domain(cur.Tables[t].Field(ch.Column)).Type, want.Domain(f).Type; from != to {
+				action += " USING " + using(col, from, to, typ)
 			}
 			step.Statements = []string{alterTable(t, action)}
 			alters = append(alters, step)
@@ -294,6 +294,23 @@ func (d *Dialect) PlanChanges(cur, want *model.Physical, changes []plan.Change) 
 		}
 	}
 	return slices.Concat(dropFKs, dropTables, createTables, alters, addFKs), nil
+}
+
+// using returns the expression that converts a column to a new base type.
+// Strings are converted to TEXT, and the assignment to the column type
+// then fails for values that are too long instead of truncating them as
+// an explicit cast to VARCHAR would. Dates and timestamps convert in UTC,
+// independent of the time zone of the session.
+func using(col string, from, to model.BaseType, typ string) string {
+	switch {
+	case to.IsString():
+		return col + "::TEXT"
+	case from == model.Date && to == model.Timestamp:
+		return "(" + col + "::TIMESTAMP AT TIME ZONE 'UTC')"
+	case from == model.Timestamp && to == model.Date:
+		return "(" + col + " AT TIME ZONE 'UTC')::DATE"
+	}
+	return col + "::" + typ
 }
 
 // Transact implements dialect.Dialect.

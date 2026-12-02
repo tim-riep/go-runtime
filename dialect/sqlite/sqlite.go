@@ -302,24 +302,51 @@ func (d *Dialect) rebuild(cur, want *model.Physical, c, w *model.Table) ([]strin
 }
 
 // convert returns the expression copying a column from domain from to
-// domain to. Only a change of DEC scale needs arithmetic. Reducing the
-// scale rounds half away from zero, as PostgreSQL does and as the language
-// rounds with as, and is therefore a destructive change. Integer division
-// truncates towards zero, so half of the divisor is added to positive and
-// subtracted from negative values first; DEC has at most 18 digits, so
-// the sum cannot overflow.
+// domain to. Values of the other base types keep their storage, and the
+// checks of the new table reject those that do not fit.
+//
+// INT4, INT8 and DEC are stored as integers scaled by the number of
+// decimals, so a change between them, including a change of the DEC scale,
+// rescales the value. Reducing the scale rounds half away from zero, as
+// PostgreSQL does and as the language rounds with as. DATE becomes the
+// timestamp of midnight UTC, and TIMESTAMP becomes its date in UTC.
 func convert(col string, from, to *model.Domain) string {
-	if from.Type != model.Dec || to.Type != model.Dec || from.Decimals == to.Decimals {
-		return col
+	switch {
+	case numeric(from.Type) && numeric(to.Type):
+		return rescale(col, scale(from), scale(to))
+	case from.Type == model.Date && to.Type == model.Timestamp:
+		return col + " || 'T00:00:00.000000Z'"
+	case from.Type == model.Timestamp && to.Type == model.Date:
+		return "substr(" + col + ", 1, 10)"
 	}
-	if delta := to.Decimals - from.Decimals; delta > 0 {
-		return col + " * 1" + strings.Repeat("0", delta)
+	return col
+}
+
+func numeric(t model.BaseType) bool { return t == model.Int4 || t == model.Int8 || t == model.Dec }
+
+func scale(d *model.Domain) int {
+	if d.Type == model.Dec {
+		return d.Decimals
 	}
-	k := from.Decimals - to.Decimals
-	div := "1" + strings.Repeat("0", k)
-	half := "5" + strings.Repeat("0", k-1)
-	return "CASE WHEN " + col + " >= 0 THEN (" + col + " + " + half + ") / " + div +
-		" ELSE (" + col + " - " + half + ") / " + div + " END"
+	return 0
+}
+
+// rescale returns the expression that changes the scale of an integer
+// holding a decimal. Integer division truncates towards zero, so half of
+// the divisor is added to positive and subtracted from negative values
+// first; DEC has at most 18 digits, so the sum cannot overflow.
+func rescale(col string, from, to int) string {
+	switch {
+	case to > from:
+		return col + " * 1" + strings.Repeat("0", to-from)
+	case to < from:
+		k := from - to
+		div := "1" + strings.Repeat("0", k)
+		half := "5" + strings.Repeat("0", k-1)
+		return "CASE WHEN " + col + " >= 0 THEN (" + col + " + " + half + ") / " + div +
+			" ELSE (" + col + " - " + half + ") / " + div + " END"
+	}
+	return col
 }
 
 // Transact implements dialect.Dialect. PRAGMA foreign_keys has no effect

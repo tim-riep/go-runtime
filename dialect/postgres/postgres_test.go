@@ -101,7 +101,8 @@ func alterSchema(typ model.BaseType, length int) *model.Schema {
 }
 
 // TestAlterTypeUsing checks that USING is added only when the base type
-// changes: a cast to a shorter VARCHAR would truncate silently.
+// changes and never casts to VARCHAR: a cast to a shorter VARCHAR would
+// truncate silently.
 func TestAlterTypeUsing(t *testing.T) {
 	d := New()
 	for _, c := range []struct {
@@ -110,6 +111,10 @@ func TestAlterTypeUsing(t *testing.T) {
 	}{
 		{alterSchema(model.Char, 5), alterSchema(model.Char, 3), `ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE VARCHAR(3) COLLATE "C"`},
 		{alterSchema(model.Int4, 0), alterSchema(model.Int8, 0), `ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE BIGINT USING "V"::BIGINT`},
+		{alterSchema(model.String, 0), alterSchema(model.Char, 3), `ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE VARCHAR(3) COLLATE "C" USING "V"::TEXT`},
+		{alterSchema(model.Date, 0), alterSchema(model.Timestamp, 0),
+			`ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE TIMESTAMPTZ USING ("V"::TIMESTAMP AT TIME ZONE 'UTC')`},
+		{alterSchema(model.Timestamp, 0), alterSchema(model.Date, 0), `ALTER TABLE "/TRDT/MAIN" ALTER COLUMN "V" TYPE DATE USING ("V" AT TIME ZONE 'UTC')::DATE`},
 	} {
 		p, err := planner.Build(d, plan.Upgrade, c.from, c.to, nil)
 		if err != nil {

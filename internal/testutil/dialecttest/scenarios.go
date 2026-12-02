@@ -47,6 +47,7 @@ func Run(t *testing.T, d dialect.Dialect) {
 		{"DecimalScaleIncrease", decimalScaleIncrease},
 		{"DecimalScaleReduction", decimalScaleReduction},
 		{"WiderInteger", widerInteger},
+		{"BaseTypeChange", baseTypeChange},
 		{"DropColumnAndPrimaryKey", dropColumnAndPrimaryKey},
 		{"DropTable", dropTable},
 		{"Violations", violations},
@@ -553,6 +554,73 @@ func widerInteger(e *Env) {
 	e.Accepts(TableMain, "NUM", "2147483648")
 	e.MustInsert(TableMain, "ID", 2, "NUM", int64(1)<<40)
 	e.AssertRows([][]string{{"1", "-2147483648"}, {"2", "1099511627776"}}, TableMain, "ID", "NUM")
+}
+
+// typeChange is the change of the base type of a column with rows.
+type typeChange struct {
+	from, to *model.Domain
+	def      model.Default // default of the field before and after
+	values   []string      // canonical values of the old type
+	want     []string      // canonical values of the new type, nil if the change fails
+	fails    rterr.ViolationKind
+}
+
+// baseTypeChange changes the base type of columns with rows. The values
+// must be converted the same way on every database, or the change must
+// fail the same way.
+func baseTypeChange(e *Env) {
+	cases := map[string]typeChange{
+		"INT4 to INT8":         {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Int8, 0, 0), values: []string{"12", "-5"}, want: []string{"12", "-5"}},
+		"INT4 to DEC":          {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Dec, 10, 2), values: []string{"12", "-5"}, want: []string{"12.00", "-5.00"}},
+		"INT8 to DEC too long": {from: Dom("V", model.Int8, 0, 0), to: Dom("V", model.Dec, 5, 2), values: []string{"1000"}, fails: rterr.ViolationCheck},
+		"DEC to INT8":          {from: Dom("V", model.Dec, 5, 2), to: Dom("V", model.Int8, 0, 0), values: []string{"12.34", "-12.50", "0.50", "999.99"}, want: []string{"12", "-13", "1", "1000"}},
+		"DEC to INT4":          {from: Dom("V", model.Dec, 4, 0), to: Dom("V", model.Int4, 0, 0), values: []string{"9999"}, want: []string{"9999"}},
+		"DEC to DEC scale":     {from: Dom("V", model.Dec, 5, 0), to: Dom("V", model.Dec, 7, 2), values: []string{"12"}, want: []string{"12.00"}},
+		"INT4 with default to DEC": {from: Dom("V", model.Int4, 0, 0), to: Dom("V", model.Dec, 10, 2), def: model.ValueDefault("7"),
+			values: []string{"12"}, want: []string{"12.00"}},
+		"CHAR to STRING":          {from: Dom("V", model.Char, 5, 0), to: Dom("V", model.String, 0, 0), values: []string{"äöü", ""}, want: []string{"äöü", ""}},
+		"STRING to CHAR":          {from: Dom("V", model.String, 0, 0), to: Dom("V", model.Char, 3, 0), values: []string{"äöü", ""}, want: []string{"äöü", ""}},
+		"STRING to CHAR too long": {from: Dom("V", model.String, 0, 0), to: Dom("V", model.Char, 3, 0), values: []string{"äöüx"}, fails: rterr.ViolationCheck},
+		"DATE to TIMESTAMP": {from: Dom("V", model.Date, 0, 0), to: Dom("V", model.Timestamp, 0, 0), values: []string{"2026-01-02"},
+			want: []string{"2026-01-02T00:00:00.000000Z"}},
+		"TIMESTAMP to DATE": {from: Dom("V", model.Timestamp, 0, 0), to: Dom("V", model.Date, 0, 0), values: []string{"2026-01-02T23:30:00.000000Z"},
+			want: []string{"2026-01-02"}},
+	}
+	for name, c := range cases {
+		e.T.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := Open(t, e.D)
+			s := func(d *model.Domain) *model.Schema {
+				doms := []*model.Domain{Dom("ID", model.Int4, 0, 0), d}
+				f := Field("V", "V")
+				if c.def.Kind == model.DefaultValue {
+					// The default in the form of each type.
+					v := c.def.Value
+					if d.Type == model.Dec {
+						v += "." + strings.Repeat("0", d.Decimals)
+					}
+					f.Default = model.ValueDefault(strings.TrimSuffix(v, "."))
+				}
+				return Schema(doms, mainTable(f))
+			}
+			from, to := *c.from, *c.to
+			e.MustApply(s(&from))
+			for i, v := range c.values {
+				e.MustInsert(TableMain, "ID", i+1, "V", v)
+			}
+			if c.want == nil {
+				e.AssertViolation(e.Apply(s(&to)), c.fails)
+				e.AssertCatalog()
+				return
+			}
+			e.MustApply(s(&to))
+			var want [][]string
+			for i, v := range c.want {
+				want = append(want, []string{strconv.Itoa(i + 1), v})
+			}
+			e.AssertRows(want, TableMain, "ID", "V")
+		})
+	}
 }
 
 // dropColumnAndPrimaryKey drops a column and extends the primary key.

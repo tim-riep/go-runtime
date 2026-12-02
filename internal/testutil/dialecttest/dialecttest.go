@@ -86,7 +86,13 @@ func Open(t *testing.T, d dialect.Dialect) *Env {
 		if db.Name != d.Name() {
 			continue
 		}
-		conn, err := d.Open(Target(db))
+		target := Target(db)
+		if db.Name == "postgres" {
+			// A session time zone other than UTC shows conversions that
+			// depend on it.
+			target += "&timezone=Europe%2FBerlin"
+		}
+		conn, err := d.Open(target)
 		if err != nil {
 			t.Fatal(err)
 		}

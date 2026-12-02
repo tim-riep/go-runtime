@@ -125,6 +125,11 @@ func TestConvert(t *testing.T) {
 		{dec(5, 3), dec(5, 0), `CASE WHEN "C" >= 0 THEN ("C" + 500) / 1000 ELSE ("C" - 500) / 1000 END`},
 		{&model.Domain{Type: model.Char, Length: 3}, &model.Domain{Type: model.Char, Length: 5}, `"C"`},
 		{&model.Domain{Type: model.Int4}, &model.Domain{Type: model.Int8}, `"C"`},
+		{&model.Domain{Type: model.Int4}, dec(10, 2), `"C" * 100`},
+		{dec(5, 1), &model.Domain{Type: model.Int8}, `CASE WHEN "C" >= 0 THEN ("C" + 5) / 10 ELSE ("C" - 5) / 10 END`},
+		{&model.Domain{Type: model.Date}, &model.Domain{Type: model.Timestamp}, `"C" || 'T00:00:00.000000Z'`},
+		{&model.Domain{Type: model.Timestamp}, &model.Domain{Type: model.Date}, `substr("C", 1, 10)`},
+		{&model.Domain{Type: model.String}, &model.Domain{Type: model.Char, Length: 3}, `"C"`},
 	}
 	for _, c := range cases {
 		if got := convert(`"C"`, c.from, c.to); got != c.want {
