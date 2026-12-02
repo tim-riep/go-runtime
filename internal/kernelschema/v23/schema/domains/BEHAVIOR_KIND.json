@@ -1,0 +1,28 @@
+{
+  "name": "/RT/BEHAVIOR_KIND",
+  "description": "Kind of a method of a behavior class",
+  "type": "CHAR",
+  "length": 16,
+  "values": [
+    {
+      "value": "determination",
+      "description": "Determination"
+    },
+    {
+      "value": "validation",
+      "description": "Validation"
+    },
+    {
+      "value": "action",
+      "description": "Action"
+    },
+    {
+      "value": "numbering",
+      "description": "Method that gives late key fields, which are its trigger fields"
+    },
+    {
+      "value": "save",
+      "description": "Method that runs after the instances are written"
+    }
+  ]
+}

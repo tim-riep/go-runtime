@@ -42,8 +42,11 @@ type User struct {
 	PasswordHash  model.Optional[string]    `json:"-"`
 	FailedLogins  int                       `json:"failedLogins"`
 	LockedAt      model.Optional[time.Time] `json:"lockedAt"`
-	CreatedAt     time.Time                 `json:"createdAt"`
-	Tenants       []string                  `json:"tenants"`
+	// LockedUntil ends a temporary lock after failed logins; it stays
+	// until the next successful login or unlock.
+	LockedUntil model.Optional[time.Time] `json:"lockedUntil"`
+	CreatedAt   time.Time                 `json:"createdAt"`
+	Tenants     []string                  `json:"tenants"`
 }
 
 // APIToken is a stored API token.
@@ -71,7 +74,7 @@ func (r *Repo) Users(ctx context.Context, q dialect.Querier, name string) ([]*Us
 		filter = row{"USER_NAME": name}
 	}
 	rows, err := r.selectWhere(ctx, q, TUsers, []string{"USER_NAME", "STATUS", "LANGUAGE", "DEFAULT_TENANT", "PASSWORD_HASH", "FAILED_LOGINS",
-		"LOCKED_AT", "CREATED_AT"}, filter, "USER_NAME")
+		"LOCKED_AT", "LOCKED_UNTIL", "CREATED_AT"}, filter, "USER_NAME")
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +82,7 @@ func (r *Repo) Users(ctx context.Context, q dialect.Querier, name string) ([]*Us
 	byName := map[string]*User{}
 	for _, u := range rows {
 		x := &User{Name: str(u["USER_NAME"]), Status: str(u["STATUS"]), Language: opt(u["LANGUAGE"]), DefaultTenant: opt(u["DEFAULT_TENANT"]),
-			PasswordHash: opt(u["PASSWORD_HASH"]), FailedLogins: num(u["FAILED_LOGINS"]), LockedAt: optTime(u["LOCKED_AT"]), CreatedAt: tm(u["CREATED_AT"]),
+			PasswordHash: opt(u["PASSWORD_HASH"]), FailedLogins: num(u["FAILED_LOGINS"]), LockedAt: optTime(u["LOCKED_AT"]), LockedUntil: optTime(u["LOCKED_UNTIL"]), CreatedAt: tm(u["CREATED_AT"]),
 			Tenants: []string{}}
 		out = append(out, x)
 		byName[x.Name] = x
@@ -99,14 +102,20 @@ func (r *Repo) Users(ctx context.Context, q dialect.Querier, name string) ([]*Us
 // InsertUser stores a new user.
 func (r *Repo) InsertUser(ctx context.Context, q dialect.Querier, u *User) error {
 	return r.insert(ctx, q, TUsers, row{"USER_NAME": u.Name, "STATUS": u.Status, "LANGUAGE": val(u.Language), "DEFAULT_TENANT": val(u.DefaultTenant),
-		"PASSWORD_HASH": val(u.PasswordHash), "FAILED_LOGINS": int64(u.FailedLogins), "LOCKED_AT": optValue(u.LockedAt), "CREATED_AT": u.CreatedAt})
+		"PASSWORD_HASH": val(u.PasswordHash), "FAILED_LOGINS": int64(u.FailedLogins), "LOCKED_AT": optValue(u.LockedAt), "LOCKED_UNTIL": optValue(u.LockedUntil),
+		"CREATED_AT": u.CreatedAt})
 }
 
-// UpdateUser stores the status, password, failed logins and defaults of a
-// user.
+// UpdateUser stores the status, password, failed logins, locks and
+// defaults of a user.
 func (r *Repo) UpdateUser(ctx context.Context, q dialect.Querier, u *User) error {
-	return r.update(ctx, q, TUsers, row{"USER_NAME": u.Name}, row{"STATUS": u.Status, "LANGUAGE": val(u.Language), "DEFAULT_TENANT": val(u.DefaultTenant),
-		"PASSWORD_HASH": val(u.PasswordHash), "FAILED_LOGINS": int64(u.FailedLogins), "LOCKED_AT": optValue(u.LockedAt)})
+	values := row{"STATUS": u.Status, "LANGUAGE": val(u.Language), "DEFAULT_TENANT": val(u.DefaultTenant),
+		"PASSWORD_HASH": val(u.PasswordHash), "FAILED_LOGINS": int64(u.FailedLogins), "LOCKED_AT": optValue(u.LockedAt)}
+	// A Repo of a version before 23 has no LOCKED_UNTIL.
+	if r.has(TUsers, "LOCKED_UNTIL") {
+		values["LOCKED_UNTIL"] = optValue(u.LockedUntil)
+	}
+	return r.update(ctx, q, TUsers, row{"USER_NAME": u.Name}, values)
 }
 
 // AddUserTenant allows a user to work in a tenant.

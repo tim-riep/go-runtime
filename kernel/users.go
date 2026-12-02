@@ -174,8 +174,9 @@ func (u *Users) change(ctx context.Context, name string, fn func(user *User) err
 	})
 }
 
-// Lock locks a user: it cannot sign in any more. Locking the last user
-// with all authorizations needs opts.Confirm.
+// Lock locks a user: it cannot sign in with any method until it is
+// unlocked. Locking the last user with all authorizations needs
+// opts.Confirm.
 func (u *Users) Lock(ctx context.Context, name string, opts ...RoleOptions) error {
 	if err := u.authorize(ctx, "UPDATE", name, "Users.Lock"); err != nil {
 		return err
@@ -198,13 +199,14 @@ func (u *Users) endSessions(ctx context.Context, name string) func(q dialect.Que
 	return func(q dialect.Querier) error { return u.k.repo.DeleteWebSessions(ctx, q, name) }
 }
 
-// Unlock unlocks a user and resets its failed logins.
+// Unlock unlocks a user and ends a temporary lock and the failed logins.
 func (u *Users) Unlock(ctx context.Context, name string) error {
 	if err := u.authorize(ctx, "UPDATE", name, "Users.Unlock"); err != nil {
 		return err
 	}
 	return u.change(ctx, name, func(user *User) error {
 		user.Status, user.LockedAt, user.FailedLogins = "active", model.None[time.Time](), 0
+		user.LockedUntil = model.None[time.Time]()
 		return nil
 	})
 }
@@ -354,7 +356,7 @@ func (s authStore) Account(ctx context.Context, name string) (*auth.Account, err
 	}
 	u := list[0]
 	return &auth.Account{User: auth.User{Name: u.Name, Language: u.Language, DefaultTenant: u.DefaultTenant, Tenants: u.Tenants},
-		Locked: u.Status == "locked", PasswordHash: u.PasswordHash}, nil
+		Locked: u.Status == "locked", LockedUntil: u.LockedUntil, PasswordHash: u.PasswordHash}, nil
 }
 
 func (s authStore) Token(ctx context.Context, id string) (*auth.Token, error) {
@@ -365,6 +367,10 @@ func (s authStore) Token(ctx context.Context, id string) (*auth.Token, error) {
 	return &auth.Token{ID: t.ID, User: t.User, Hash: t.Hash, ExpiresAt: t.ExpiresAt}, nil
 }
 
+// Failed counts a failed login. From maxFailedLogins failures in a row on
+// it locks the user temporarily, for loginLockDuration. The lock is a
+// protection that ends by itself: it neither ends sessions nor changes
+// authorizations, and it is not audited.
 func (s authStore) Failed(ctx context.Context, name string) error {
 	k := s.k
 	return k.userTx(ctx, func(q dialect.Querier) error {
@@ -372,39 +378,44 @@ func (s authStore) Failed(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
+		// A concurrent attempt may have locked the user meanwhile.
+		if until, ok := u.LockedUntil.Get(); ok && s.Now().Before(until) {
+			return nil
+		}
 		u.FailedLogins++
 		slog.Warn("failed login", "user", name, "failed", u.FailedLogins)
-		locked := false
-		if u.FailedLogins >= k.maxFailedLogins && u.Status != "locked" {
-			u.Status, u.LockedAt = "locked", model.Some(k.timestamp())
-			locked = true
-			slog.Warn("user locked after failed logins", "user", name, "failed", u.FailedLogins)
+		if u.FailedLogins >= k.maxFailedLogins {
+			until := k.timestamp().Add(k.loginLockDuration(u.FailedLogins))
+			u.LockedUntil = model.Some(until)
+			slog.Warn("user temporarily locked after failed logins", "user", name, "failed", u.FailedLogins, "until", until)
 		}
-		if locked {
-			// The lock is a protection and needs no confirmation; that it
-			// takes away the last user with all authorizations is audited.
-			if err := k.keepAllHolder(ctx, q, RoleOptions{}, "lock", func(h AllAuthorizationsHolder) bool { return h.User == name }); err != nil {
-				audit(ctx, "the last user with all authorizations was locked after failed logins", "user", name)
-			}
-		}
-		if err := k.repo.UpdateUser(ctx, q, u); err != nil || !locked {
-			return err
-		}
-		if err := k.repo.DeleteWebSessions(ctx, q, name); err != nil {
-			return err
-		}
-		return k.repo.NextAuthGeneration(ctx, q, k.timestamp())
+		return k.repo.UpdateUser(ctx, q, u)
 	})
+}
+
+// loginLockDuration is the temporary lock after the failed-th failed login
+// in a row: failedLoginLock at maxFailedLogins, doubled for each further
+// failure up to maxFailedLoginLock.
+func (k *Kernel) loginLockDuration(failed int) time.Duration {
+	d := k.failedLoginLock
+	for i := 0; i < failed-k.maxFailedLogins && d < k.maxFailedLoginLock; i++ {
+		if d > k.maxFailedLoginLock/2 {
+			d = k.maxFailedLoginLock // doubling would pass the cap or overflow
+		} else {
+			d *= 2
+		}
+	}
+	return min(d, k.maxFailedLoginLock)
 }
 
 func (s authStore) Succeeded(ctx context.Context, name string) error {
 	k := s.k
 	return k.userTx(ctx, func(q dialect.Querier) error {
 		u, err := k.user(ctx, q, name)
-		if err != nil || u.FailedLogins == 0 {
+		if err != nil || u.FailedLogins == 0 && !u.LockedUntil.Valid() {
 			return err
 		}
-		u.FailedLogins = 0
+		u.FailedLogins, u.LockedUntil = 0, model.None[time.Time]()
 		return k.repo.UpdateUser(ctx, q, u)
 	})
 }

@@ -42,9 +42,17 @@ type Config struct {
 	// KernelPackages are the kernel packages in installation order; nil
 	// means those embedded in the kernel binary.
 	KernelPackages []*model.Package
-	// MaxFailedLogins locks a user after this many failed logins; 0 means
-	// 5.
+	// MaxFailedLogins locks a user temporarily after this many failed
+	// logins in a row; 0 means 5.
 	MaxFailedLogins int
+	// FailedLoginLock is the length of the first temporary lock after
+	// failed logins; each further failure after a lock doubles it. 0
+	// means 1 minute.
+	FailedLoginLock time.Duration
+	// MaxFailedLoginLock caps the temporary lock after failed logins; 0
+	// means 15 minutes, and a cap below FailedLoginLock means
+	// FailedLoginLock.
+	MaxFailedLoginLock time.Duration
 	// MaxAssetRead is the largest asset in bytes that code loads into the
 	// memory of an execution; larger ones raise /TRBASE/ASSET_TOO_LARGE.
 	// 0 means DefaultMaxAssetRead. Streaming to an HTTP response has no

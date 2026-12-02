@@ -104,7 +104,8 @@ Commands:
   user create <name> [--tenant T] [--lang L]
                            create a user; the password is read from standard input
   user list                list users
-  user lock|unlock <name>  lock a user or unlock it and reset its failed logins
+  user lock|unlock <name>  lock a user until it is unlocked, or unlock it and end a temporary
+                           lock and its failed logins
   user passwd <name>       set the password of a user from standard input
   user tenant add|remove <name> <tenant>
                            let a user work in a tenant, or no longer
@@ -1597,9 +1598,14 @@ func (c *cli) user(ctx context.Context, k *kernel.Kernel, args []string) int {
 			return exitOK
 		}
 		w := tabwriter.NewWriter(c.stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "USER\tSTATUS\tLANGUAGE\tDEFAULT TENANT\tTENANTS\tFAILED LOGINS")
+		fmt.Fprintln(w, "USER\tSTATUS\tLANGUAGE\tDEFAULT TENANT\tTENANTS\tFAILED LOGINS\tLOCKED UNTIL")
 		for _, u := range list {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\n", u.Name, u.Status, u.Language.Or("-"), u.DefaultTenant.Or("-"), strings.Join(u.Tenants, ", "), u.FailedLogins)
+			until := "-"
+			if t, ok := u.LockedUntil.Get(); ok {
+				until = t.UTC().Format(time.RFC3339)
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", u.Name, u.Status, u.Language.Or("-"), u.DefaultTenant.Or("-"), strings.Join(u.Tenants, ", "),
+				u.FailedLogins, until)
 		}
 		w.Flush()
 		return exitOK

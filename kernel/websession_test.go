@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tim-riep/go-runtime/internal/httpsvc"
 	"github.com/tim-riep/go-runtime/kernel"
 	"github.com/tim-riep/go-runtime/model"
 )
@@ -217,6 +218,34 @@ func TestWebSessions(t *testing.T) {
 		}
 		if a := b.do("GET", "/rt/session", "", false); a.status != 401 {
 			t.Errorf("after sign-out: %d", a.status)
+		}
+
+		// Failed sign-ins lock the user temporarily: the right password,
+		// a wrong one and an unknown user get the same answer, and an
+		// existing session keeps working.
+		b, _ = signIn(t, c, `{"user":"anna","password":"secret"}`)
+		for range 5 {
+			if _, a := signIn(t, c, `{"user":"anna","password":"wrong"}`); a.status != 401 {
+				t.Fatalf("wrong password: %d", a.status)
+			}
+		}
+		var answers []answer
+		for _, body := range []string{`{"user":"anna","password":"secret"}`, `{"user":"anna","password":"wrong"}`, `{"user":"nobody","password":"secret"}`} {
+			_, a := signIn(t, c, body)
+			answers = append(answers, a)
+		}
+		for i, a := range answers {
+			if a.status != 401 || !strings.Contains(a.body, httpsvc.CodeSignInFailed) || a.body != answers[0].body || a.header.Get("Set-Cookie") != "" {
+				t.Errorf("sign-in %d during the temporary lock: %d %s %v", i, a.status, a.body, a.header)
+			}
+		}
+		if u, _ := k.Users().Get(ctx, "anna"); u.FailedLogins != 5 || !u.LockedUntil.Valid() || u.Status != "active" {
+			t.Errorf("temporary lock: %+v", u)
+		}
+		sessionInfo(t, b.do("GET", "/rt/session", "", false))
+		advance(time.Minute)
+		if _, a := signIn(t, c, `{"user":"anna","password":"secret"}`); a.status != 200 {
+			t.Errorf("after the temporary lock: %d %s", a.status, a.body)
 		}
 
 		// Locking the user ends its sessions.

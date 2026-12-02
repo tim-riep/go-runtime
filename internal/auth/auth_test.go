@@ -46,12 +46,13 @@ func (s *memStore) Now() time.Time                                     { return 
 func (s *memStore) Failed(_ context.Context, name string) error {
 	s.failed[name]++
 	if s.failed[name] >= 3 {
-		s.accounts[name].Locked = true
+		s.accounts[name].LockedUntil = model.Some(s.now.Add(time.Minute))
 	}
 	return nil
 }
 func (s *memStore) Succeeded(_ context.Context, name string) error {
 	s.failed[name] = 0
+	s.accounts[name].LockedUntil = model.None[time.Time]()
 	return nil
 }
 
@@ -117,10 +118,39 @@ func TestBasicAndBearer(t *testing.T) {
 			t.Fatalf("wrong password: %v", err)
 		}
 	}
-	if _, err := basic("anna", "pw"); !errors.Is(err, ErrInvalid) {
-		t.Error("a locked user signed in")
+	// During the temporary lock every attempt fails and none counts.
+	for _, pw := range []string{"pw", "wrong"} {
+		if _, err := basic("anna", pw); !errors.Is(err, ErrInvalid) || s.failed["anna"] != 3 {
+			t.Errorf("temporarily locked user with %q: %v, %d failures", pw, err, s.failed["anna"])
+		}
+	}
+	s.now = now.Add(time.Minute)
+	if u, err := basic("anna", "pw"); err != nil || u.Name != "anna" || s.failed["anna"] != 0 {
+		t.Fatalf("after the temporary lock: %v %v %d", u, err, s.failed["anna"])
+	}
+	s.now = now
+
+	// The lock by an administrator refuses also the right password, and
+	// attempts do not count.
+	s.accounts["anna"].Locked = true
+	for _, pw := range []string{"pw", "wrong"} {
+		if _, err := basic("anna", pw); !errors.Is(err, ErrInvalid) || s.failed["anna"] != 0 {
+			t.Errorf("locked user with %q: %v, %d failures", pw, err, s.failed["anna"])
+		}
 	}
 	s.accounts["anna"].Locked = false
+
+	// An account without a password always fails; its attempts count
+	// until it is locked, then they do not.
+	s.accounts["bert"] = &Account{User: User{Name: "bert"}}
+	for range 4 {
+		if _, err := basic("bert", ""); !errors.Is(err, ErrInvalid) {
+			t.Errorf("account without password: %v", err)
+		}
+	}
+	if s.failed["bert"] != 3 || !s.accounts["bert"].LockedUntil.Valid() {
+		t.Errorf("account without password: %d failures, %+v", s.failed["bert"], s.accounts["bert"])
+	}
 
 	id := "0199a0b1-2c3d-7e4f-8a9b-0c1d2e3f4a5b"
 	token, th, err := NewToken(id)

@@ -123,6 +123,8 @@ func TestCLI(t *testing.T) {
 				{[]string{"effects", "list"}, exitOK, "No failed effects."},
 				{[]string{"user", "create", "anna", "--tenant", "ACME", "--lang", "de"}, exitOK, "User anna created."},
 				{[]string{"user", "list"}, exitOK, "anna  active  de"},
+				{[]string{"user", "list"}, exitOK, "LOCKED UNTIL"},
+				{[]string{"user", "list", "--json"}, exitOK, `"lockedUntil": null`},
 				{[]string{"token", "create", "anna", "--label", "cli", "--expires", "2099-01-01"}, exitOK, "shown only now"},
 				{[]string{"token", "list", "anna"}, exitOK, "2099-01-01"},
 				{[]string{"user", "lock", "anna"}, exitOK, "locked"},

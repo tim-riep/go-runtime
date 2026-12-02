@@ -16,10 +16,13 @@ package kernel_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/tim-riep/go-runtime/internal/auth"
 	"github.com/tim-riep/go-runtime/internal/kernelschema"
 	"github.com/tim-riep/go-runtime/internal/testutil"
 	"github.com/tim-riep/go-runtime/kernel"
@@ -121,6 +124,46 @@ func TestMigrateFromVersion4(t *testing.T) {
 			t.Fatal(err)
 		}
 		consistent(t, k)
+	})
+}
+
+// TestMigrateFromVersion22 migrates a database of the kernel version
+// before temporary locks of users: failed logins stay, and users have no
+// temporary lock.
+func TestMigrateFromVersion22(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		ctx := context.Background()
+		k.SetTargetVersion(22)
+		withData(t, k)
+		consistent(t, k)
+		if _, err := k.Users().Create(ctx, "anna", "secret", kernel.UserOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.SetBasicAuth("anna", "wrong")
+			if _, err := k.Authenticate(ctx, r, []string{model.AuthBasic}); !errors.Is(err, auth.ErrInvalid) {
+				t.Fatal(err)
+			}
+		}
+
+		k.SetTargetVersion(kernelschema.Latest())
+		p, err := k.Init(ctx, kernel.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(otherDestructive(p)) != 0 || change(p, plan.AddColumn, "/RT/USERS.LOCKED_UNTIL") == nil {
+			t.Fatalf("migration plan:\n%s", p.Text())
+		}
+		consistent(t, k)
+		u, err := k.Users().Get(ctx, "anna")
+		if err != nil || u.FailedLogins != 2 || u.LockedUntil.Valid() || u.Status != "active" {
+			t.Fatalf("user after the migration: %+v %v", u, err)
+		}
+		if j, _ := json.Marshal(u); !strings.Contains(string(j), `"lockedUntil":null`) {
+			t.Errorf("JSON: %s", j)
+		}
 	})
 }
 

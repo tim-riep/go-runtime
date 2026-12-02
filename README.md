@@ -555,7 +555,8 @@ direct access to the database, is restored with its assignments kept and recorde
   set to.
 - Removing the last effective assignment, locking the last user who has it or taking the
   tenant of that user needs `--yes`, since nobody could administer everything afterwards.
-  A lock after failed logins happens anyway and is audited.
+  Failed logins lock a user only temporarily (see [Users and signing in](#users-and-signing-in)),
+  which needs no confirmation and is not audited.
 - `rt check` lists the users who have it and warns when no active user has it today.
 - `rt init --admin <user> --tenant <tenant>` creates a first user with it, with the password
   on standard input; `RT_ADMIN_USER`, `RT_ADMIN_TENANT` and `RT_ADMIN_PASSWORD` do the same,
@@ -1296,9 +1297,29 @@ upgrades take effect with the next request, without a restart.
 Users have a password (stored as Argon2id hash), a status, a default language, a default
 tenant and the tenants they may work in. `basic` signs in with user name and password,
 `token` with `Authorization: Bearer <token>` and an API token of the user, which is shown
-only when it is created and stored as SHA-256 hash. After 5 failed logins in a row
-(`kernel.Config.MaxFailedLogins`) a user is locked until `rt user unlock`. Every failure
-answers 401 with `WWW-Authenticate` and does not tell whether the user exists.
+only when it is created and stored as SHA-256 hash. Every failure answers 401 with
+`WWW-Authenticate` and does not tell whether the user exists.
+
+Failed logins lock a user only temporarily, so that nobody who knows a user name can lock
+an account for good:
+
+- After 5 failed logins in a row (`kernel.Config.MaxFailedLogins`) password sign-ins, with
+  `basic` and `POST /rt/session`, are refused for 1 minute (`FailedLoginLock`). The counter
+  is not reset when a lock ends: each further failure locks again at once, for twice as
+  long, up to 15 minutes (`MaxFailedLoginLock`).
+- Attempts during a lock do not count and get the same 401 as a wrong password, also with
+  the right password, and take as long; the answer does not tell whether the user is locked.
+- API tokens and existing sessions keep working: the lock is per user, not per source, and
+  it neither ends sessions nor changes authorizations.
+- A successful login or `rt user unlock` resets the counter and ends the lock. `rt user
+  list` shows `FAILED LOGINS` and `LOCKED UNTIL`, which stays until then, also after the
+  lock has ended.
+- `rt user lock` is different: it refuses every method, ends the sessions and lasts until
+  `rt user unlock`.
+- Trade-off: whoever tries about once per 15 minutes can still keep one account from
+  signing in with its password; tokens and sessions are not affected.
+- Users that kernel versions before 23 locked after failed logins stay locked until `rt user
+  unlock`.
 
 `session` signs in browsers with the cookie of a session of the kernel node `/rt/session`,
 which works without the dialog of the browser:

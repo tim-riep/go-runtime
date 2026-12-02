@@ -297,7 +297,8 @@ func TestAllAuthorizationsHolders(t *testing.T) {
 			t.Errorf("audit: %v", got)
 		}
 
-		// The last holder locked after failed logins is audited.
+		// A temporary lock after failed logins takes nothing away and is
+		// not audited.
 		if err := k.Users().Unlock(ctx, "bob"); err != nil {
 			t.Fatal(err)
 		}
@@ -319,8 +320,19 @@ func TestAllAuthorizationsHolders(t *testing.T) {
 			}
 			resp.Body.Close()
 		}
-		if got := audits(); len(got) != 1 || got[0] != "the last user with all authorizations was locked after failed logins" {
-			t.Errorf("audit of the lock: %v", got)
+		u, err := k.Users().Get(ctx, "bob")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.Status != "active" || u.FailedLogins != 5 || !u.LockedUntil.Valid() {
+			t.Errorf("bob after failed logins: %+v", u)
+		}
+		holders, _ = k.AllAuthorizationsHolders(ctx)
+		if len(holders) != 1 || holders[0].User != "bob" || !holders[0].Effective {
+			t.Errorf("holders after the temporary lock: %+v", holders)
+		}
+		if got := audits(); len(got) != 0 {
+			t.Errorf("audit of the temporary lock: %v", got)
 		}
 	})
 }

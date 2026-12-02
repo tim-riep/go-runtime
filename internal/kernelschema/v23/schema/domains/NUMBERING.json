@@ -1,0 +1,20 @@
+{
+  "name": "/RT/NUMBERING",
+  "description": "Who gives the key of new instances",
+  "type": "CHAR",
+  "length": 8,
+  "values": [
+    {
+      "value": "external",
+      "description": "The caller"
+    },
+    {
+      "value": "uuid",
+      "description": "The kernel, a new UUID"
+    },
+    {
+      "value": "late",
+      "description": "The behavior class gives key fields when the instance is saved"
+    }
+  ]
+}

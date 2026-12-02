@@ -29,8 +29,8 @@ import (
 	"github.com/tim-riep/go-runtime/rterr"
 )
 
-// TestUsers creates users and tokens, signs them in and locks a user
-// after failed logins.
+// TestUsers creates users and tokens, signs them in, locks a user
+// temporarily after failed logins and permanently by an administrator.
 func TestUsers(t *testing.T) {
 	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
@@ -96,17 +96,88 @@ func TestUsers(t *testing.T) {
 			t.Errorf("revoked token: %v", err)
 		}
 
-		// Five failed logins lock the user, also for the right password.
+		// Five failed logins lock the user temporarily: also the right
+		// password fails and does not count, a token still works.
+		t0 := time.Date(2026, 12, 1, 12, 0, 0, 123456789, time.UTC)
+		now := t0
+		k.SetClock(func() time.Time { return now })
+		ts := t0.Truncate(time.Microsecond)
+		token, _, err = k.Tokens().Create(ctx, "anna", "lock", model.None[time.Time]())
+		if err != nil {
+			t.Fatal(err)
+		}
 		for range 5 {
 			if _, err := basic("anna", "wrong"); !errors.Is(err, auth.ErrInvalid) {
 				t.Fatal(err)
 			}
 		}
-		if u, _ := us.Get(ctx, "anna"); u.Status != "locked" || u.FailedLogins != 5 {
-			t.Fatalf("after failed logins: %+v", u)
+		lockedUntil := func(want time.Time, failed int) {
+			t.Helper()
+			u, err := us.Get(ctx, "anna")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if until, ok := u.LockedUntil.Get(); u.Status != "active" || !ok || !until.Equal(want) || u.FailedLogins != failed {
+				t.Fatalf("lock: want until %s after %d failures, got %+v", want, failed, u)
+			}
 		}
+		lockedUntil(ts.Add(time.Minute), 5)
+		if _, err := basic("anna", "secret"); !errors.Is(err, auth.ErrInvalid) {
+			t.Error("a temporarily locked user signed in")
+		}
+		lockedUntil(ts.Add(time.Minute), 5)
+		if p, err := bearer(token); err != nil || p.Name != "anna" {
+			t.Errorf("token during a temporary lock: %+v %v", p, err)
+		}
+		// After a lock ends, each further failure locks again for twice
+		// as long, up to 15 minutes.
+		lock := time.Minute
+		for i, want := range []time.Duration{2, 4, 8, 15, 15} {
+			now = now.Add(lock)
+			if _, err := basic("anna", "wrong"); !errors.Is(err, auth.ErrInvalid) {
+				t.Fatal(err)
+			}
+			ts = now.Truncate(time.Microsecond)
+			lock = want * time.Minute
+			lockedUntil(ts.Add(lock), 6+i)
+		}
+		now = now.Add(lock)
+		if _, err := basic("anna", "secret"); err != nil {
+			t.Fatalf("after the lock ended: %v", err)
+		}
+		if u, _ := us.Get(ctx, "anna"); u.FailedLogins != 0 || u.LockedUntil.Valid() || u.Status != "active" {
+			t.Fatalf("after a successful login: %+v", u)
+		}
+
+		// Unlock ends a temporary lock.
+		for range 5 {
+			if _, err := basic("anna", "wrong"); !errors.Is(err, auth.ErrInvalid) {
+				t.Fatal(err)
+			}
+		}
+		if err := us.Unlock(ctx, "anna"); err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := us.Get(ctx, "anna"); u.FailedLogins != 0 || u.LockedUntil.Valid() || u.Status != "active" {
+			t.Fatalf("after unlock: %+v", u)
+		}
+		if _, err := basic("anna", "secret"); err != nil {
+			t.Errorf("after unlock: %v", err)
+		}
+
+		// The lock by an administrator lasts until the user is unlocked.
+		if err := us.Lock(ctx, "anna"); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(24 * time.Hour)
 		if _, err := basic("anna", "secret"); !errors.Is(err, auth.ErrInvalid) {
 			t.Error("a locked user signed in")
+		}
+		if _, err := bearer(token); !errors.Is(err, auth.ErrInvalid) {
+			t.Error("a locked user signed in with a token")
+		}
+		if u, _ := us.Get(ctx, "anna"); u.Status != "locked" || u.FailedLogins != 0 || u.LockedUntil.Valid() {
+			t.Fatalf("after lock: %+v", u)
 		}
 		if err := us.Unlock(ctx, "anna"); err != nil {
 			t.Fatal(err)

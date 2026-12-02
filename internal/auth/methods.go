@@ -56,7 +56,12 @@ type Session struct {
 // Account is a user as the store keeps it.
 type Account struct {
 	User
-	Locked       bool
+	// Locked is the lock by an administrator; it lasts until the user is
+	// unlocked and refuses every method.
+	Locked bool
+	// LockedUntil is the end of a temporary lock after failed logins; it
+	// refuses only passwords.
+	LockedUntil  model.Optional[time.Time]
 	PasswordHash model.Optional[string]
 }
 
@@ -72,10 +77,12 @@ type Token struct {
 type Store interface {
 	Account(ctx context.Context, name string) (*Account, error) // nil without such user
 	Token(ctx context.Context, id string) (*Token, error)       // nil without such token
-	// Failed records a failed attempt for a user; the store locks the user
-	// after too many of them.
+	// Failed records a failed attempt for a user; after too many of them
+	// the store locks the user temporarily, for longer with each further
+	// failure.
 	Failed(ctx context.Context, name string) error
-	// Succeeded resets the failed attempts of a user.
+	// Succeeded resets the failed attempts and the temporary lock of a
+	// user.
 	Succeeded(ctx context.Context, name string) error
 	// Session returns a session by the hash of its ID, nil if there is
 	// none or it expired.
@@ -125,7 +132,10 @@ func (Basic) Authenticate(ctx context.Context, r *http.Request, s Store) (*User,
 }
 
 // Login checks the password of a user. Failed attempts count against the
-// user, a success resets them.
+// user, a success resets them. While the user is locked, temporarily or
+// by an administrator, every attempt fails without counting; the password
+// is checked all the same, so that neither the answer nor its time tells
+// whether the user exists, is locked or gave the right password.
 func Login(ctx context.Context, s Store, name, password string) (*User, error) {
 	a, err := s.Account(ctx, name)
 	if err != nil {
@@ -138,11 +148,16 @@ func Login(ctx context.Context, s Store, name, password string) (*User, error) {
 		return nil, ErrInvalid
 	}
 	hash, has := a.PasswordHash.Get()
-	if a.Locked || !has || !CheckPassword(hash, password) {
-		if !a.Locked {
-			if err := s.Failed(ctx, name); err != nil {
-				return nil, err
-			}
+	if !has {
+		hash = dummyHash()
+	}
+	ok := CheckPassword(hash, password) && has
+	if until, temp := a.LockedUntil.Get(); a.Locked || temp && s.Now().Before(until) {
+		return nil, ErrInvalid
+	}
+	if !ok {
+		if err := s.Failed(ctx, name); err != nil {
+			return nil, err
 		}
 		return nil, ErrInvalid
 	}

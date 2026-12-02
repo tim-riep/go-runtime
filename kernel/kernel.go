@@ -97,8 +97,12 @@ type Kernel struct {
 	formats native.Limits
 	// kernelPkgs are the kernel packages in installation order.
 	kernelPkgs []*model.Package
-	// maxFailedLogins locks a user after this many failed logins.
+	// maxFailedLogins locks a user temporarily after this many failed
+	// logins in a row.
 	maxFailedLogins int
+	// failedLoginLock is the first temporary lock after failed logins,
+	// maxFailedLoginLock caps the doubling for further failures.
+	failedLoginLock, maxFailedLoginLock time.Duration
 	// httpStates caches the activation of the service nodes.
 	httpStates atomic.Pointer[httpState]
 	// implementationStates caches the activation of implementations.
@@ -216,6 +220,7 @@ func NewConfig(db *sql.DB, d dialect.Dialect, cfg Config) (*Kernel, error) {
 	k := &Kernel{db: db, d: meteredDialect{Dialect: d, metrics: metrics}, raw: d, metrics: metrics, repo: repo.New(d), target: kernelschema.Latest(),
 		now: time.Now, maxAssetSize: model.DefaultMaxAssetSize,
 		natives: cfg.Natives, kernelPkgs: cfg.KernelPackages, maxFailedLogins: cfg.MaxFailedLogins,
+		failedLoginLock: cfg.FailedLoginLock, maxFailedLoginLock: cfg.MaxFailedLoginLock,
 		maxAssetRead: cfg.MaxAssetRead, contents: newContentCache(contentCacheSize, contentCacheEntry), sources: cfg.Sources, formats: cfg.Formats,
 		objectBehaviorTimeout: cfg.ObjectBehaviorTimeout, sessions: cfg.Sessions.withDefaults(),
 		effective: newEffectiveCache()}
@@ -225,6 +230,13 @@ func NewConfig(db *sql.DB, d dialect.Dialect, cfg Config) (*Kernel, error) {
 	if k.maxFailedLogins <= 0 {
 		k.maxFailedLogins = 5
 	}
+	if k.failedLoginLock <= 0 {
+		k.failedLoginLock = time.Minute
+	}
+	if k.maxFailedLoginLock <= 0 {
+		k.maxFailedLoginLock = 15 * time.Minute
+	}
+	k.maxFailedLoginLock = max(k.maxFailedLoginLock, k.failedLoginLock)
 	if k.natives == nil {
 		k.natives = native.Default
 	}
