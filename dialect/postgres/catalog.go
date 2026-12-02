@@ -46,7 +46,8 @@ LEFT JOIN pg_catalog.pg_attribute fa ON fa.attrelid = con.confrelid AND fa.attnu
 WHERE n.nspname = current_schema() AND con.contype IN ('p', 'f', 'c')
 ORDER BY cl.relname, con.conname, k.ord`
 
-// Introspect implements dialect.Dialect.
+// Introspect implements dialect.Dialect. A default NULL is reported as no
+// default, see catalogDefault.
 func (d *Dialect) Introspect(ctx context.Context, q dialect.Querier) (*dialect.Catalog, error) {
 	cat := &dialect.Catalog{Tables: map[string]*dialect.CatalogTable{}}
 	table := func(name string) *dialect.CatalogTable {
@@ -70,10 +71,7 @@ func (d *Dialect) Introspect(ctx context.Context, q dialect.Querier) (*dialect.C
 			return nil, err
 		}
 		kind := model.DefaultNone
-		switch {
-		case def.Valid && (def.String == "NULL" || strings.HasPrefix(def.String, "NULL::")):
-			kind = model.DefaultNull
-		case def.Valid:
+		if def.Valid && def.String != "NULL" && !strings.HasPrefix(def.String, "NULL::") {
 			kind = model.DefaultValue
 		}
 		typ = normalizeType(typ)
@@ -140,6 +138,19 @@ func normalizeType(t string) string {
 	return strings.ToUpper(t)
 }
 
+// catalogDefault returns the kind of default that the catalog shows for a
+// column. PostgreSQL keeps an explicit DEFAULT NULL only for some types:
+// for INTEGER, BOOLEAN, UUID, TEXT and others it stores no default at all,
+// and for VARCHAR and NUMERIC it stores NULL cast to the type. The catalog
+// therefore reports both as no default; the repository keeps the
+// difference between no default and the default null.
+func catalogDefault(k model.DefaultKind) model.DefaultKind {
+	if k == model.DefaultNull {
+		return model.DefaultNone
+	}
+	return k
+}
+
 // Expected implements dialect.Dialect.
 func (d *Dialect) Expected(p *model.Physical) *dialect.Catalog {
 	cat := &dialect.Catalog{Tables: map[string]*dialect.CatalogTable{}}
@@ -149,7 +160,7 @@ func (d *Dialect) Expected(p *model.Physical) *dialect.Catalog {
 		for i := range t.Fields {
 			f := &t.Fields[i]
 			dom := p.Domain(f)
-			ct.Columns[f.Name] = dialect.CatalogColumn{Type: d.ColumnType(dom), NotNull: f.NotNull, Default: f.ResolvedDefault.Kind}
+			ct.Columns[f.Name] = dialect.CatalogColumn{Type: d.ColumnType(dom), NotNull: f.NotNull, Default: catalogDefault(f.ResolvedDefault.Kind)}
 			if d.ColumnCheck(f.Name, dom) != "" {
 				ct.Constraints[model.CheckName(name, f.Name)] = true
 			}

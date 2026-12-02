@@ -33,6 +33,7 @@ func Run(t *testing.T, d dialect.Dialect) {
 	}{
 		{"Types", types},
 		{"Defaults", defaults},
+		{"DefaultNull", defaultNull},
 		{"ForeignKeys", foreignKeys},
 		{"ForeignKeyCycle", foreignKeyCycle},
 		{"ForeignKeysAfterDDL", foreignKeysAfterDDL},
@@ -195,6 +196,25 @@ func defaults(e *Env) {
 	}
 	want = append(want, "42")
 	e.AssertRows([][]string{want}, TableMain, append(append([]string{"ID"}, prefixed(doms)...), "N_I4")...)
+}
+
+// defaultNull declares the default null on columns of every type, on the
+// field and on the domain, and switches between no default, null and a
+// value.
+func defaultNull(e *Env) {
+	s := func(def model.Default) *model.Schema {
+		fields := columnsOf(allTypes, func(name, dom string) model.Field { return WithDefault(Field(name, dom), def) })
+		set := func(m map[string]*model.Domain) { m["C3"].Default = def }
+		return Schema(domains(set), Table(TableMain, []string{"ID"}, append(fields, Field("DOM", "C3"))...))
+	}
+	e.MustApply(s(model.NullDefault()))
+	e.MustInsert(TableMain, "ID", 1)
+	e.MustApply(s(model.NoDefault()))
+	e.MustApply(s(model.NullDefault()))
+	e.MustInsert(TableMain, "ID", 2)
+	want := []string{Null, Null, Null, Null, Null, Null, Null, Null, Null, Null, Null}
+	e.AssertRows([][]string{append([]string{"1"}, want...), append([]string{"2"}, want...)},
+		TableMain, append(append([]string{"ID"}, prefixed(allTypes)...), "DOM")...)
 }
 
 func parentChild(childFKs ...model.ForeignKey) *model.Schema {
