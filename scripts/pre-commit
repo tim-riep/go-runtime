@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Copyright 2026 The go-runtime Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Example pre-commit hook: checks the staged files for banned terms (with
+# RT_BANNED_TERMS_FILE set), the formatting of the staged Go files and the
+# license headers. It is not installed automatically; to use it, run from
+# the root of the repository either
+#
+#   ln -s ../../scripts/pre-commit .git/hooks/pre-commit
+#
+# or, for both example hooks of scripts/ at once,
+#
+#   git config core.hooksPath scripts
+#
+# git commit --no-verify skips the hooks.
+
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+scripts/check-terms.sh --staged
+
+files=()
+while IFS= read -r -d '' f; do
+	files+=("$f")
+done < <(git diff --cached --name-only -z --diff-filter=ACMR -- '*.go')
+if [ ${#files[@]} -gt 0 ]; then
+	unformatted="$(gofmt -l "${files[@]}")"
+	if [ -n "$unformatted" ]; then
+		echo "pre-commit: these files need gofmt:" >&2
+		echo "$unformatted" >&2
+		exit 1
+	fi
+	go test -count=1 -run 'TestLicenseHeaders' ./internal/testutil >/dev/null ||
+		{ echo "pre-commit: Go files without the license header; run go test -run TestLicenseHeaders ./internal/testutil" >&2; exit 1; }
+fi

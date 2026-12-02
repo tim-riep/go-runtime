@@ -1,6 +1,11 @@
 # Runs go vet and the Go tests on every push to a branch and on pull requests,
 # against SQLite and against PostgreSQL in a service container
-# (RT_TEST_POSTGRES_DSN). Tags are tested by the release workflows.
+# (RT_TEST_POSTGRES_DSN); the tests include the check of the license headers.
+# The lint job runs staticcheck at a pinned version (configured in
+# staticcheck.conf) and searches the pushed commits for banned terms; the
+# list of terms comes from the repository secret RT_BANNED_TERMS and the
+# check is skipped without it (e.g. in forks). Tags are tested by the release
+# workflows.
 name: CI
 
 on:
@@ -47,3 +52,47 @@ jobs:
 
       - name: Tests
         run: go test -timeout 40m ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # The pinned version is bumped deliberately; it may need a newer Go
+      # than go.mod, which GOTOOLCHAIN=auto downloads.
+      - name: Staticcheck
+        env:
+          GOTOOLCHAIN: auto
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
+      - name: Banned terms
+        env:
+          BANNED_TERMS: ${{ secrets.RT_BANNED_TERMS }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ -z "$BANNED_TERMS" ]; then
+            echo "::notice::The secret RT_BANNED_TERMS is not set; skipping the check for banned terms"
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$BANNED_TERMS" > "$RUNNER_TEMP/banned-terms.txt"
+          if [ "$EVENT_NAME" = pull_request ]; then
+            range="$PR_BASE..$GITHUB_SHA"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ] &&
+            git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            range="$PUSH_BEFORE..$GITHUB_SHA"
+          else
+            range="origin/$DEFAULT_BRANCH..$GITHUB_SHA"
+          fi
+          echo "Checking $range"
+          RT_BANNED_TERMS_FILE="$RUNNER_TEMP/banned-terms.txt" scripts/check-terms.sh --range "$range"

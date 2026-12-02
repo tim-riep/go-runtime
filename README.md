@@ -1816,7 +1816,45 @@ go test ./internal/planner ./kernel ./lang/syntax -update
 ```
 
 `.github/workflows/ci.yml` runs `go vet ./...` and `go test -timeout 40m ./...` against SQLite
-and PostgreSQL on every push to a branch and on pull requests.
+and PostgreSQL on every push to a branch and on pull requests; its `lint` job runs staticcheck
+and the check for banned terms described below.
+
+### Repository checks
+
+- **License headers.** `TestLicenseHeaders` in `internal/testutil` fails for every `.go` file
+  that does not start with the Apache 2.0 header (any year in the copyright line) followed by
+  an empty line. Hidden directories, `testdata`, `node_modules` and `dist` are skipped. It runs
+  with the other tests.
+- **staticcheck.** `make lint` runs
+  `go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...` (with `GOTOOLCHAIN=auto` when the
+  pinned version needs a newer Go than `go.mod`). `staticcheck.conf` keeps the default checks
+  and allows dot imports of `lang/bytecode` only, whose opcode names read as an instruction
+  set. A single exception is marked with `//lint:ignore <check> <reason>` on the line before;
+  a check is not turned off for the whole repository without a documented reason. The pinned
+  version is bumped deliberately, together with the fixes for new findings.
+- **Banned terms.** The rules forbid the terminology of other vendors' enterprise software.
+  The list of terms is kept outside the repository; `scripts/check-terms.sh` reads it from the
+  file named by `RT_BANNED_TERMS_FILE` and prints a notice and succeeds when the variable is
+  unset. A terms file inside the working tree is refused. The modes are `--all` (all tracked
+  files, also `make check-terms`), `--staged` (staged content), `--range A..B` (files changed
+  in the range and its commit messages) and `--message FILE` (a commit message, without `#`
+  comment lines and the diff of `git commit -v`); they can be combined. The file lists one
+  term per line, matched as a whole word, ignoring case; blank lines and lines starting with
+  `#` are ignored, and a line `!text` drops every reported line (`file:line: text`) that
+  contains `text`, for unavoidable uses such as identifiers of other libraries. The script
+  exits 1 on matches and 2 on errors. In CI the list comes from the repository secret
+  `RT_BANNED_TERMS`, and only the pushed range (for pull requests base to head) is checked;
+  without the secret, as in forks, the step is skipped with a notice.
+- **Hooks.** `scripts/pre-commit` checks the staged content for banned terms, runs `gofmt -l`
+  on the staged Go files and the header test; `scripts/commit-msg` checks the message. They
+  are examples and not installed automatically:
+
+  ```bash
+  ln -s ../../scripts/pre-commit .git/hooks/pre-commit
+  ln -s ../../scripts/commit-msg .git/hooks/commit-msg
+  # or both at once
+  git config core.hooksPath scripts
+  ```
 
 The user interface of TRFRONTEND has tests of its own in `packages/TRFRONTEND/web`, which need
 Node 22: `npm test` runs the unit tests and the components in Chromium, Firefox and WebKit,
