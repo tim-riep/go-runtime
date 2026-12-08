@@ -545,7 +545,9 @@ end
   field with `=`, `<>`, `<`, `<=`, `>` or `>=`; further there are `FIELD in array`,
   `is [not] null` and `is [not] empty`, joined by `and`, `or` and `not`. As everywhere,
   a value that may be `null` cannot be compared; `NOTE is null` and `NOTE is empty` are
-  different conditions. A field that is `null` satisfies no comparison.
+  different conditions. A field that is `null` satisfies no comparison. A number outside the
+  domain of the field, e.g. an INT8 value beyond the range of an INT4 field or a decimal with
+  more places than the field, compares by its value, the same on every database.
 - `authorized` in `where` keeps the rows whose fields the user is authorized for (see
   Authorization checks). Upper-case names are fields of the table, of `STRING` or integer
   types; other values come from the code, and `any` leaves a field out:

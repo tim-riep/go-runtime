@@ -146,4 +146,87 @@ public class /TRAGG/SUMS
     return transform rows using /TRBASE/JSON
   end
 
+  # COMPARED selects the postings by comparisons of fields with values
+  # their domain cannot hold. Each entry is a label with the ids found.
+  public static method COMPARED(big: INT8, amount: DEC(38,3)) returns STRING raises /TRBASE/XSLT_FAILED
+    var out: array of STRING = []
+    var ids = ""
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where PERIOD < big order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("PERIOD<big:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where PERIOD > big order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("PERIOD>big:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where PERIOD = big order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("PERIOD=big:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where PERIOD <> big order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("PERIOD<>big:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where QTY < big order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("QTY<big:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where not (QTY < big) order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("not QTY<big:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where AMOUNT > amount order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("AMOUNT>amount:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where AMOUNT >= amount order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("AMOUNT>=amount:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where AMOUNT < amount order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("AMOUNT<amount:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where AMOUNT <= amount order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("AMOUNT<=amount:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where AMOUNT = amount order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("AMOUNT=amount:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where AMOUNT <> amount order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("AMOUNT<>amount:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where amount < AMOUNT order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("amount<AMOUNT:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where PERIOD < amount order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("PERIOD<amount:{ids}")
+    ids = ""
+    for row in select from /TRAGG/POSTINGS where AMOUNT < big order by POSTING_ID
+      ids = "{ids} {row.POSTING_ID}"
+    end
+    out.APPEND("AMOUNT<big:{ids}")
+    return transform out using /TRBASE/JSON
+  end
+
 end

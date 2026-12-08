@@ -16,6 +16,9 @@ package kernel
 
 import (
 	"fmt"
+	"math"
+	"math/big"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -94,7 +97,8 @@ func (sb *sqlBuilder) value(column string, v any) (string, error) {
 }
 
 // compared binds a value compared with a column. A value the column
-// cannot hold is passed unchanged: it matches no row.
+// cannot hold is bound unchanged. Comparisons with a value go through
+// comparison, which compares a number outside the domain by its value.
 func (sb *sqlBuilder) compared(column string, v any) (string, error) {
 	d, err := sb.domain(column)
 	if err != nil {
@@ -105,6 +109,165 @@ func (sb *sqlBuilder) compared(column string, v any) (string, error) {
 		enc = v
 	}
 	return sb.bind(enc), nil
+}
+
+// verdict is the outcome of fitting a comparison to the domain of a
+// column.
+type verdict int
+
+const (
+	fitBound  verdict = iota // compare with the bound value
+	fitNever                 // holds for no row
+	fitAlways                // holds for every non-null value
+)
+
+var numberPattern = regexp.MustCompile(`^[+-]?[0-9]+(\.[0-9]+)?$`)
+
+func pow10(n int) *big.Int {
+	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil)
+}
+
+// fitComparison fits the comparison of a column of domain d with a number
+// v outside the domain, so that it gives the mathematical result on every
+// database: an integer out of range or a decimal with more places or
+// digits than the domain holds becomes a comparison with the nearest
+// value the domain can hold, or a constant. op is one of =, <>, <, <=, >
+// and >=. Values that are no numbers, and columns of other types, are
+// returned unchanged with fitBound.
+func fitComparison(d *model.Domain, op string, v any) (string, any, verdict) {
+	scale := 0
+	var lo, hi *big.Int
+	switch d.Type {
+	case model.Int4:
+		lo, hi = big.NewInt(math.MinInt32), big.NewInt(math.MaxInt32)
+	case model.Int8:
+		lo, hi = big.NewInt(math.MinInt64), big.NewInt(math.MaxInt64)
+	case model.Dec:
+		scale = d.Decimals
+		hi = new(big.Int).Sub(pow10(d.Length), big.NewInt(1))
+		lo = new(big.Int).Neg(hi)
+	default:
+		return op, v, fitBound
+	}
+	var r *big.Rat
+	switch x := v.(type) {
+	case int:
+		r = new(big.Rat).SetInt64(int64(x))
+	case int32:
+		r = new(big.Rat).SetInt64(int64(x))
+	case int64:
+		r = new(big.Rat).SetInt64(x)
+	case string:
+		if !numberPattern.MatchString(x) {
+			return op, v, fitBound
+		}
+		var ok bool
+		if r, ok = new(big.Rat).SetString(x); !ok {
+			return op, v, fitBound
+		}
+	default:
+		return op, v, fitBound
+	}
+	r.Mul(r, new(big.Rat).SetInt(pow10(scale)))
+	floor, rem := new(big.Int).DivMod(r.Num(), r.Denom(), new(big.Int))
+	exact := rem.Sign() == 0
+	ceil := floor
+	if !exact {
+		ceil = new(big.Int).Add(floor, big.NewInt(1))
+	}
+	var n *big.Int
+	switch op {
+	case "=":
+		if !exact {
+			return op, v, fitNever
+		}
+		n = floor
+	case "<>":
+		if !exact {
+			return op, v, fitAlways
+		}
+		n = floor
+	case ">", ">=":
+		if !exact {
+			op = ">="
+		}
+		n = ceil
+	case "<", "<=":
+		if !exact {
+			op = "<="
+		}
+		n = floor
+	default:
+		return op, v, fitBound
+	}
+	above, below := n.Cmp(hi) > 0, n.Cmp(lo) < 0
+	switch {
+	case above || below:
+		switch {
+		case op == "=":
+			return op, v, fitNever
+		case op == "<>":
+			return op, v, fitAlways
+		case (op == "<" || op == "<=") == above:
+			return op, v, fitAlways
+		}
+		return op, v, fitNever
+	case d.Type != model.Dec:
+		return op, n.Int64(), fitBound
+	}
+	return op, new(big.Rat).SetFrac(n, pow10(scale)).FloatString(scale), fitBound
+}
+
+// comparison writes the comparison of a column with a value, "col op ph"
+// without parentheses. A number outside the domain of the column is
+// compared by its value (see fitComparison): a comparison that holds for
+// no row is "col <> col", one that holds for every non-null value is
+// "col = col". Other values the column cannot hold are bound unchanged.
+func (sb *sqlBuilder) comparison(column, op string, v any) (string, error) {
+	d, err := sb.domain(column)
+	if err != nil {
+		return "", err
+	}
+	col := sb.q(column)
+	if enc, err := sb.d.Encode(d, v); err == nil {
+		return col + " " + op + " " + sb.bind(enc), nil
+	}
+	fop, fv, vd := fitComparison(d, op, v)
+	switch vd {
+	case fitNever:
+		return col + " <> " + col, nil
+	case fitAlways:
+		return col + " = " + col, nil
+	}
+	enc, err := sb.d.Encode(d, fv)
+	if err != nil {
+		fop, enc = op, v
+	}
+	return col + " " + fop + " " + sb.bind(enc), nil
+}
+
+// members binds the values of an IN list compared with a column and
+// returns their placeholders. Values that no row can equal are left out.
+func (sb *sqlBuilder) members(column string, vals []any) ([]string, error) {
+	d, err := sb.domain(column)
+	if err != nil {
+		return nil, err
+	}
+	var phs []string
+	for _, v := range vals {
+		enc, err := sb.d.Encode(d, v)
+		if err != nil {
+			_, fv, vd := fitComparison(d, "=", v)
+			if vd == fitNever {
+				continue
+			}
+			if enc, err = sb.d.Encode(d, fv); err != nil {
+				enc = v
+			}
+		}
+		phs = append(phs, sb.bind(enc))
+	}
+	return phs, nil
 }
 
 func (sb *sqlBuilder) bind(v any) string {
@@ -165,13 +328,13 @@ func (sb *sqlBuilder) cond(q *bytecode.Query, i int, params []any) (string, erro
 		if len(vals) == 0 {
 			return "(1 = 0)", nil
 		}
-		var phs []string
-		for _, v := range vals {
-			ph, err := sb.compared(c.Field, v)
-			if err != nil {
-				return "", err
-			}
-			phs = append(phs, ph)
+		phs, err := sb.members(c.Field, vals)
+		if err != nil {
+			return "", err
+		}
+		if len(phs) == 0 {
+			// Unlike (1 = 0), this stays false for null below not.
+			return "(" + sb.q(c.Field) + " <> " + sb.q(c.Field) + ")", nil
 		}
 		return "(" + sb.q(c.Field) + " IN (" + strings.Join(phs, ", ") + "))", nil
 	}
@@ -182,8 +345,8 @@ func (sb *sqlBuilder) cond(q *bytecode.Query, i int, params []any) (string, erro
 	if params[c.Param] == nil {
 		return "(1 = 0)", nil
 	}
-	ph, err := sb.compared(c.Field, params[c.Param])
-	return "(" + sb.q(c.Field) + op + ph + ")", err
+	cmp, err := sb.comparison(c.Field, strings.TrimSpace(op), params[c.Param])
+	return "(" + cmp + ")", err
 }
 
 // where writes the condition. Placeholders are bound in the order of the
@@ -191,11 +354,11 @@ func (sb *sqlBuilder) cond(q *bytecode.Query, i int, params []any) (string, erro
 func (sb *sqlBuilder) where(q *bytecode.Query, tenant string, params []any, key []keyValue) error {
 	conds := sb.tenantFilter(tenant)
 	for _, k := range key {
-		ph, err := sb.compared(k.column, k.value)
+		cmp, err := sb.comparison(k.column, "=", k.value)
 		if err != nil {
 			return err
 		}
-		conds = append(conds, sb.q(k.column)+" = "+ph)
+		conds = append(conds, cmp)
 	}
 	if q.Where >= 0 {
 		c, err := sb.cond(q, q.Where, params)

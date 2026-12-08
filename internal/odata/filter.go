@@ -541,8 +541,9 @@ func literalFor(p *Property, l Literal) (Literal, *Error) {
 	default:
 		return wrong()
 	}
-	// Values outside the domain still compare, they only match no row;
-	// a decimal with more places than the domain is rounded by nothing.
+	// Values outside the domain stay as they are: the kernel compares a
+	// number outside the domain with the nearest value the domain can
+	// hold, or as a constant, and other values match no row.
 	if c, err := d.Canonical(text); err == nil {
 		text = c
 	}

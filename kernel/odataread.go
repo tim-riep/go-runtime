@@ -156,11 +156,11 @@ func (q *odataQuery) col(p *odata.Property) string { return q.sb.q(p.Field.Name)
 
 // keys adds conditions on the key or other fields of the table.
 func (q *odataQuery) equal(field string, v any) error {
-	ph, err := q.sb.compared(field, v)
+	cmp, err := q.sb.comparison(field, "=", v)
 	if err != nil {
 		return err
 	}
-	q.conds = append(q.conds, q.sb.q(field)+" = "+ph)
+	q.conds = append(q.conds, cmp)
 	return nil
 }
 
@@ -185,11 +185,11 @@ func (q *odataQuery) tuples(fields []string, rows [][]any) error {
 	for _, r := range rows {
 		var parts []string
 		for i, f := range fields {
-			ph, err := q.sb.compared(f, r[i])
+			cmp, err := q.sb.comparison(f, "=", r[i])
 			if err != nil {
 				return err
 			}
-			parts = append(parts, q.sb.q(f)+" = "+ph)
+			parts = append(parts, cmp)
 		}
 		alts = append(alts, "("+strings.Join(parts, " AND ")+")")
 	}
@@ -254,18 +254,18 @@ func (q *odataQuery) expr(x odata.Expr) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		var phs []string
+		var vals []any
 		null := false
 		for _, v := range e.Values {
 			if v.Kind == odata.LitNull {
 				null = true
 				continue
 			}
-			ph, err := q.sb.compared(p.Field.Name, v.Text)
-			if err != nil {
-				return "", err
-			}
-			phs = append(phs, ph)
+			vals = append(vals, v.Text)
+		}
+		phs, err := q.sb.members(p.Field.Name, vals)
+		if err != nil {
+			return "", err
 		}
 		cond := "(1 = 0)"
 		if len(phs) > 0 {
@@ -365,6 +365,9 @@ func (q *odataQuery) compare(c odata.Compare) (string, error) {
 			return col + " IS NOT NULL", nil
 		}
 	}
+	if cond, ok, err := q.outOfDomain(c); ok || err != nil {
+		return cond, err
+	}
 	l, err := q.operand(c.L, with)
 	if err != nil {
 		return "", err
@@ -398,6 +401,45 @@ func (q *odataQuery) compare(c odata.Compare) (string, error) {
 		return "COALESCE(" + l + odataOps[c.Op] + r + ", " + q.trueValue() + ")", nil
 	}
 	return q.twoValued(l+odataOps[c.Op]+r, true), nil
+}
+
+var mirroredOps = map[string]string{"eq": "eq", "ne": "ne", "gt": "lt", "ge": "le", "lt": "gt", "le": "ge"}
+
+// outOfDomain writes the comparison of a property with a literal the
+// domain of the property cannot hold, so that a number outside the domain
+// compares by its value (see sqlBuilder.comparison). It reports false for
+// other comparisons. Null compares as in compare.
+func (q *odataQuery) outOfDomain(c odata.Compare) (string, bool, error) {
+	op := c.Op
+	pr, okp := c.L.(odata.PropertyRef)
+	lit, okl := c.R.(odata.Literal)
+	if !okp || !okl {
+		pr, okp = c.R.(odata.PropertyRef)
+		lit, okl = c.L.(odata.Literal)
+		op = mirroredOps[op]
+	}
+	if !okp || !okl || lit.Kind == odata.LitNull || op == "" {
+		return "", false, nil
+	}
+	field := pr.P.Field.Name
+	d, err := q.sb.domain(field)
+	if err != nil {
+		return "", false, err
+	}
+	if _, err := q.sb.d.Encode(d, lit.Text); err == nil {
+		return "", false, nil
+	}
+	cond, err := q.sb.comparison(field, strings.TrimSpace(odataOps[op]), lit.Text)
+	if err != nil {
+		return "", false, err
+	}
+	switch {
+	case !pr.P.Nullable:
+		return cond, true, nil
+	case op == "ne":
+		return "COALESCE(" + cond + ", " + q.trueValue() + ")", true, nil
+	}
+	return q.twoValued(cond, true), true, nil
 }
 
 // match writes contains, startswith and endswith by position, without

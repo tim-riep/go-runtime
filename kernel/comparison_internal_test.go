@@ -1,0 +1,95 @@
+// Copyright 2026 The go-runtime Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package kernel
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/tim-riep/go-runtime/model"
+)
+
+func TestFitComparison(t *testing.T) {
+	dec152 := &model.Domain{Type: model.Dec, Length: 15, Decimals: 2}
+	dec32 := &model.Domain{Type: model.Dec, Length: 3, Decimals: 2}
+	int4 := &model.Domain{Type: model.Int4}
+	int8 := &model.Domain{Type: model.Int8}
+	for _, c := range []struct {
+		d    *model.Domain
+		op   string
+		v    any
+		want string // op value, never or always
+	}{
+		{dec152, "=", "10.505", "never"},
+		{dec152, "<>", "10.505", "always"},
+		{dec152, ">", "10.505", ">= 10.51"},
+		{dec152, ">=", "10.505", ">= 10.51"},
+		{dec152, "<", "10.505", "<= 10.50"},
+		{dec152, "<=", "10.505", "<= 10.50"},
+		{dec152, ">", "-10.505", ">= -10.50"},
+		{dec152, "<", "-10.505", "<= -10.51"},
+		{dec152, "<", "+10.505", "<= 10.50"},
+		{dec152, "=", "10.500", "= 10.50"},
+		{dec152, "<", "-0.001", "<= -0.01"},
+		{dec152, ">", "-0.001", ">= 0.00"},
+		{dec152, "<", "10000000000000", "always"},
+		{dec152, ">", "-10000000000000", "always"},
+		{dec152, ">", "10000000000000", "never"},
+		{dec152, "=", "10000000000000", "never"},
+		{dec152, "<>", "10000000000000", "always"},
+		{dec152, "<", int64(5), "< 5.00"},
+		{dec32, ">", "9.995", "never"},
+		{dec32, "<", "9.995", "<= 9.99"},
+		{dec32, "<", "-9.995", "never"},
+		{int4, "<", int64(2147483647), "< 2147483647"},
+		{int4, "<", int64(2147483648), "always"},
+		{int4, ">=", int64(2147483648), "never"},
+		{int4, ">", int64(-2147483649), "always"},
+		{int4, "<=", "-2147483649", "never"},
+		{int4, "=", "1.5", "never"},
+		{int4, "<>", "1.5", "always"},
+		{int4, "<", "1.5", "<= 1"},
+		{int4, "<=", "1.5", "<= 1"},
+		{int4, ">", "1.5", ">= 2"},
+		{int4, ">=", "1.5", ">= 2"},
+		{int4, "=", "1.00", "= 1"},
+		{int4, ">", "-1.5", ">= -1"},
+		{int8, "<", "9223372036854775807", "< 9223372036854775807"},
+		{int8, "<", "9223372036854775808", "always"},
+		{int8, ">", "-9223372036854775809", "always"},
+		{int8, "=", "-9223372036854775809", "never"},
+		{int8, "<", "99999999999999999999", "always"},
+		{int4, "<", "1/3", "< 1/3"},
+		{int4, "<", "0x1F", "< 0x1F"},
+		{int4, "<", "1e3", "< 1e3"},
+		{int4, "<", "abc", "< abc"},
+		{dec152, "<", "1.5.5", "< 1.5.5"},
+		{&model.Domain{Type: model.Char, Length: 2}, "=", "abc", "= abc"},
+		{&model.Domain{Type: model.String}, "<", "10.505", "< 10.505"},
+		{&model.Domain{Type: model.Date}, "<", "2026-13-01", "< 2026-13-01"},
+	} {
+		op, v, vd := fitComparison(c.d, c.op, c.v)
+		got := fmt.Sprintf("%s %v", op, v)
+		switch vd {
+		case fitNever:
+			got = "never"
+		case fitAlways:
+			got = "always"
+		}
+		if got != c.want {
+			t.Errorf("%s %s %v: %s, want %s", c.d.TypeString(), c.op, c.v, got, c.want)
+		}
+	}
+}
