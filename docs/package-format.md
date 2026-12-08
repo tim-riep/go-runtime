@@ -119,6 +119,11 @@ language given; English is mandatory. Lengths in characters: `short` 10, `medium
 | UUID | UUID | UUID | TEXT in lower case, format check |
 | BLOB | binary data | BYTEA | BLOB |
 
+On SQLite, the only key column of a table whose type is stored as INTEGER (INT4, INT8,
+DEC(p,s), BOOL) is declared `INT` instead. Only the exact type name `INTEGER` makes such a
+column the alias of the rowid, and SQLite would then number a null key instead of rejecting
+it. A STRICT table stores an `INT` column as an integer all the same.
+
 Fixed values (CHAR, INT4, INT8) become CHECK constraints. Domains are expanded into column
 types and checks instead of `CREATE DOMAIN`, so both dialects behave the same.
 
