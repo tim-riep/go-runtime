@@ -211,7 +211,8 @@ func compareValues(a, b any) (int, bool) {
 }
 
 // SortRows sorts rows in memory by $orderby, then by the key. null comes
-// first in ascending order.
+// last in ascending order and first in descending order, as in the SQL of
+// entity sets of tables; "" is a value, not null.
 func SortRows(rows []map[string]any, order []Order, key []*Property) {
 	all := slices.Clone(order)
 	for _, k := range key {
@@ -224,9 +225,9 @@ func SortRows(rows []map[string]any, order []Order, key []*Property) {
 			switch {
 			case x == nil && y == nil:
 			case x == nil:
-				c = -1
-			case y == nil:
 				c = 1
+			case y == nil:
+				c = -1
 			default:
 				c, _ = compareValues(x, y)
 			}

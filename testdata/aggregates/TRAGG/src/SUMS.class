@@ -84,4 +84,66 @@ public class /TRAGG/SUMS
     end
   end
 
+  public static method BY_NOTE() returns STRING raises /TRBASE/XSLT_FAILED
+    var out: array of STRING = []
+    for row in select from /TRAGG/POSTINGS order by NOTE, POSTING_ID
+      out.APPEND("{row.POSTING_ID}")
+    end
+    return transform out using /TRBASE/JSON
+  end
+
+  public static method BY_NOTE_DESC() returns STRING raises /TRBASE/XSLT_FAILED
+    var out: array of STRING = []
+    for row in select from /TRAGG/POSTINGS order by NOTE descending, POSTING_ID
+      out.APPEND("{row.POSTING_ID}")
+    end
+    return transform out using /TRBASE/JSON
+  end
+
+  public static method TOP_NOTES(n: INT8) returns STRING raises /TRBASE/XSLT_FAILED
+    var out: array of STRING = []
+    var rows = select from /TRAGG/POSTINGS order by NOTE, POSTING_ID limit n
+    for row in rows
+      out.APPEND("{row.POSTING_ID}")
+    end
+    return transform out using /TRBASE/JSON
+  end
+
+  public static method TOP_NOTES_DESC(n: INT8) returns STRING raises /TRBASE/XSLT_FAILED
+    var out: array of STRING = []
+    var rows = select from /TRAGG/POSTINGS order by NOTE descending, POSTING_ID limit n
+    for row in rows
+      out.APPEND("{row.POSTING_ID}")
+    end
+    return transform out using /TRBASE/JSON
+  end
+
+  public static method NOTE_GROUPS() returns STRING raises /TRBASE/XSLT_FAILED
+    var rows = select NOTE, count() from /TRAGG/POSTINGS group by NOTE
+    return transform rows using /TRBASE/JSON
+  end
+
+  public static method NOTE_GROUPS_DESC() returns STRING raises /TRBASE/XSLT_FAILED
+    var rows = select NOTE, count() from /TRAGG/POSTINGS group by NOTE order by NOTE descending
+    return transform rows using /TRBASE/JSON
+  end
+
+  public static method FIRST_NOTE_GROUP() returns STRING raises /TRBASE/XSLT_FAILED
+    var first = select single NOTE, count() from /TRAGG/POSTINGS group by NOTE
+    if first is null
+      return "none"
+    end
+    return transform first using /TRBASE/JSON
+  end
+
+  public static method UNITS_BY_ACCOUNT() returns STRING raises /TRBASE/XSLT_FAILED
+    var rows = select ACCOUNT, sum(QTY) as UNITS from /TRAGG/POSTINGS group by ACCOUNT order by UNITS, ACCOUNT
+    return transform rows using /TRBASE/JSON
+  end
+
+  public static method UNITS_BY_ACCOUNT_DESC() returns STRING raises /TRBASE/XSLT_FAILED
+    var rows = select ACCOUNT, sum(QTY) as UNITS from /TRAGG/POSTINGS group by ACCOUNT order by UNITS descending, ACCOUNT
+    return transform rows using /TRBASE/JSON
+  end
+
 end

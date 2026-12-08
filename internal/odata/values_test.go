@@ -212,15 +212,15 @@ func TestSortRows(t *testing.T) {
 	}
 	q := items.Property("QUANTITY")
 	odata.SortRows(rows, []odata.Order{{P: q}}, items.Key)
-	if got := ids(); !slices.Equal(got, []string{"I1", "I2", "I3", "I0"}) {
-		t.Errorf("ascending, null first, key breaks ties: %v", got)
+	if got := ids(); !slices.Equal(got, []string{"I2", "I3", "I0", "I1"}) {
+		t.Errorf("ascending, null last, key breaks ties: %v", got)
 	}
 	odata.SortRows(rows, []odata.Order{{P: q, Desc: true}}, items.Key)
-	if got := ids(); !slices.Equal(got, []string{"I0", "I2", "I3", "I1"}) {
-		t.Errorf("descending: %v", got)
+	if got := ids(); !slices.Equal(got, []string{"I1", "I0", "I2", "I3"}) {
+		t.Errorf("descending, null first: %v", got)
 	}
 	odata.SortRows(rows, []odata.Order{{P: items.Property("AMOUNT")}}, items.Key)
-	if got := ids(); !slices.Equal(got, []string{"I2", "I0", "I1", "I3"}) {
+	if got := ids(); !slices.Equal(got, []string{"I0", "I1", "I3", "I2"}) {
 		t.Errorf("decimals compare as numbers: %v", got)
 	}
 	odata.SortRows(rows, nil, items.Key)

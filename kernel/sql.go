@@ -68,6 +68,17 @@ func (sb *sqlBuilder) domain(column string) (*model.Domain, error) {
 	return nil, fmt.Errorf("kernel: %s has no column %s", sb.table.Name, column)
 }
 
+// nullable reports whether a column may hold null, as Property.Nullable
+// of the OData path does; an unknown column counts as nullable.
+func (sb *sqlBuilder) nullable(column string) bool {
+	for i := range sb.table.Fields {
+		if f := &sb.table.Fields[i]; f.Name == column {
+			return !f.NotNull
+		}
+	}
+	return true
+}
+
 // value binds a value written into a column. A value the column cannot
 // hold is a check violation.
 func (sb *sqlBuilder) value(column string, v any) (string, error) {
@@ -206,7 +217,16 @@ func (sb *sqlBuilder) where(q *bytecode.Query, tenant string, params []any, key 
 func (sb *sqlBuilder) selectList(st *statement, q *bytecode.Query, columns []string, tenant string, args []any, limit int64) error {
 	pg := sb.d.Name() == "postgres"
 	var exprs []string
+	var nulls []bool
 	for _, c := range q.Columns {
+		switch c.Func {
+		case "":
+			nulls = append(nulls, sb.nullable(c.Field))
+		case "count":
+			nulls = append(nulls, false)
+		default:
+			nulls = append(nulls, true)
+		}
 		var dom *model.Domain
 		if c.Field != "" {
 			d, err := sb.domain(c.Field)
@@ -253,17 +273,28 @@ func (sb *sqlBuilder) selectList(st *statement, q *bytecode.Query, columns []str
 		sb.write(" GROUP BY ", strings.Join(groups, ", "))
 	}
 	// Order by names columns of the result, written as their positions;
-	// without it the groups come in the order of their fields.
+	// without it the groups come in the order of their fields. Null comes
+	// last ascending and first descending on both databases: the null term
+	// repeats the expression, since a position in it would be a constant.
 	var order []string
 	for _, o := range q.Order {
-		dir := ""
+		dir := " ASC"
 		if o.Descending {
 			dir = " DESC"
 		}
-		order = append(order, fmt.Sprint(slices.Index(columns, o.Field)+1)+dir)
+		i := slices.Index(columns, o.Field)
+		if nulls[i] {
+			order = append(order, "("+exprs[i]+" IS NULL)"+dir)
+		}
+		order = append(order, fmt.Sprint(i+1)+dir)
 	}
 	if len(order) == 0 {
-		order = groups
+		for _, g := range q.GroupBy {
+			if sb.nullable(g) {
+				order = append(order, "("+sb.q(g)+" IS NULL) ASC")
+			}
+			order = append(order, sb.q(g)+" ASC")
+		}
 	}
 	if len(order) > 0 {
 		sb.write(" ORDER BY ", strings.Join(order, ", "))
@@ -331,12 +362,16 @@ func buildStatement(d dialect.Dialect, phys *model.Physical, tenant string, auth
 		}
 		if q.Kind != bytecode.QCount {
 			// Without order by the rows come in the order of the primary key,
-			// so that results do not depend on the database.
+			// so that results do not depend on the database. Null comes last
+			// ascending and first descending on both databases.
 			var order []string
 			for _, o := range q.Order {
-				dir := ""
+				dir := " ASC"
 				if o.Descending {
 					dir = " DESC"
+				}
+				if sb.nullable(o.Field) {
+					order = append(order, "("+sb.q(o.Field)+" IS NULL)"+dir)
 				}
 				order = append(order, sb.q(o.Field)+dir)
 			}

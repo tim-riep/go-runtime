@@ -525,6 +525,9 @@ end
   and `select count from T` an `INT8`. Without `order by` rows come in the order of the
   primary key. `limit` restricts the number of rows. A select into an array reads at most
   10 000 rows and raises `/RT/TOO_MANY_ROWS` beyond that.
+- In `order by`, `null` comes after every value in ascending order and before every value
+  in descending order, on every database; `""` is a value, not `null`. Rows with equal
+  values have no fixed order; add the key to `order by` for a stable order.
 - `for row in select ...` reads the rows one by one through a cursor, without that limit.
   The loop may change the rows it reads.
 - `insert row`, `update row` and `delete row` write one row given as value of the table
@@ -615,6 +618,8 @@ end
   structure itself; with `group by` the first group or `null`.
 - `order by` names columns of the result; without it the groups come in the order of their
   fields. `where`, `authorized`, `limit`, `using` and `for row in select ...` work as for rows.
+  `order by` and the order by groups put `null`, also the `null` of `sum`, `min` and `max`,
+  last in ascending and first in descending order.
 
 ## Sessions and transactions
 

@@ -340,6 +340,9 @@ func TestSortRowsKeepsNullAndEmptyString(t *testing.T) {
 	if pos["I3"] > pos["I1"] || pos["I5"] > pos["I1"] {
 		t.Errorf("\"\" sorts after \"a\": %v", pos)
 	}
+	if pos["I2"] < pos["I1"] || pos["I4"] < pos["I1"] {
+		t.Errorf("null sorts before \"a\" in ascending order: %v", pos)
+	}
 	// null and "" sort apart: the rows of each are next to each other.
 	if d := pos["I3"] - pos["I5"]; d != 1 && d != -1 {
 		t.Errorf("rows with \"\" apart: %v", pos)
