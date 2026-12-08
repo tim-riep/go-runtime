@@ -184,9 +184,10 @@ func alterTable(table, action string) string {
 
 // PlanChanges implements dialect.Dialect. The order respects dependencies:
 // removed foreign keys first, then dropped tables, created tables, column
-// changes and finally new foreign keys.
+// changes and finally new foreign keys. NOT NULL is dropped after the
+// primary keys changed, because a column of a primary key keeps it.
 func (d *Dialect) PlanChanges(cur, want *model.Physical, changes []plan.Change) ([]plan.Step, error) {
-	var dropFKs, dropTables, createTables, alters, addFKs []plan.Step
+	var dropFKs, dropTables, createTables, alters, dropNotNulls, addFKs []plan.Step
 	var created, dropped []string
 	lateAdds := map[string]bool{}
 
@@ -281,7 +282,7 @@ func (d *Dialect) PlanChanges(cur, want *model.Physical, changes []plan.Change) 
 			alters = append(alters, step)
 		case plan.DropNotNull:
 			step.Statements = []string{alterTable(t, "ALTER COLUMN "+dialect.QuoteIdent(ch.Column)+" DROP NOT NULL")}
-			alters = append(alters, step)
+			dropNotNulls = append(dropNotNulls, step)
 		case plan.SetDefault:
 			f := want.Tables[t].Field(ch.Column)
 			action := "DROP DEFAULT"
@@ -301,7 +302,7 @@ func (d *Dialect) PlanChanges(cur, want *model.Physical, changes []plan.Change) 
 			alters = append(alters, step)
 		}
 	}
-	return slices.Concat(dropFKs, dropTables, createTables, alters, addFKs), nil
+	return slices.Concat(dropFKs, dropTables, createTables, alters, dropNotNulls, addFKs), nil
 }
 
 // using returns the expression that converts a column to a new base type.
