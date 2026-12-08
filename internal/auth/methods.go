@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/tim-riep/go-runtime/model"
@@ -79,7 +78,8 @@ type Store interface {
 	Token(ctx context.Context, id string) (*Token, error)       // nil without such token
 	// Failed records a failed attempt for a user; after too many of them
 	// the store locks the user temporarily, for longer with each further
-	// failure.
+	// failure. Concurrent attempts are all counted; an attempt that a
+	// concurrent lock overtook does not count.
 	Failed(ctx context.Context, name string) error
 	// Succeeded resets the failed attempts and the temporary lock of a
 	// user.
@@ -136,6 +136,15 @@ func (Basic) Authenticate(ctx context.Context, r *http.Request, s Store) (*User,
 // by an administrator, every attempt fails without counting; the password
 // is checked all the same, so that neither the answer nor its time tells
 // whether the user exists, is locked or gave the right password.
+//
+// Every refused attempt runs one Argon2id check: with the current
+// parameters for an unknown user, a user without a password or a hash
+// that is not well formed, and with the parameters of the stored hash
+// otherwise. Two differences remain: a hash made with other parameters,
+// after they change, takes the time of its own parameters until the
+// password is set again; and a wrong password of an existing user that is
+// not locked also writes the failed count, which is small next to the
+// Argon2id check.
 func Login(ctx context.Context, s Store, name, password string) (*User, error) {
 	a, err := s.Account(ctx, name)
 	if err != nil {
@@ -147,9 +156,12 @@ func Login(ctx context.Context, s Store, name, password string) (*User, error) {
 		CheckPassword(dummyHash(), password)
 		return nil, ErrInvalid
 	}
+	// Without a password, or with a hash that is not well formed, the
+	// check runs against the dummy hash and fails, so that it takes as
+	// long as a check of a real hash.
 	hash, has := a.PasswordHash.Get()
-	if !has {
-		hash = dummyHash()
+	if _, _, _, wellFormed := parseHash(hash); !has || !wellFormed {
+		hash, has = dummyHash(), false
 	}
 	ok := CheckPassword(hash, password) && has
 	if until, temp := a.LockedUntil.Get(); a.Locked || temp && s.Now().Before(until) {
@@ -166,13 +178,6 @@ func Login(ctx context.Context, s Store, name, password string) (*User, error) {
 	}
 	return &a.User, nil
 }
-
-// dummyHash is computed on first use, so that it has the parameters of
-// HashPassword at that time.
-var dummyHash = sync.OnceValue(func() string {
-	h, _ := HashPassword("go-runtime")
-	return h
-})
 
 // Bearer is authentication with an API token: Authorization: Bearer rt_...
 type Bearer struct{}

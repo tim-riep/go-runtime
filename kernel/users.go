@@ -205,13 +205,21 @@ func (u *Users) Unlock(ctx context.Context, name string) error {
 		return err
 	}
 	return u.change(ctx, name, func(user *User) error {
-		user.Status, user.LockedAt, user.FailedLogins = "active", model.None[time.Time](), 0
-		user.LockedUntil = model.None[time.Time]()
+		user.Status, user.LockedAt = "active", model.None[time.Time]()
 		return nil
-	})
+	}, u.resetFailedLogins(ctx, name))
 }
 
-// SetPassword replaces the password of a user.
+// resetFailedLogins returns a check of change that resets the failed
+// logins of a user and ends a temporary lock.
+func (u *Users) resetFailedLogins(ctx context.Context, name string) func(q dialect.Querier) error {
+	return func(q dialect.Querier) error { return u.k.repo.ResetFailedLogins(ctx, q, name) }
+}
+
+// SetPassword replaces the password of a user and ends its browser
+// sessions. It also resets the failed logins and ends a temporary lock,
+// so that the new password works at once; a lock by an administrator
+// stays until Unlock.
 func (u *Users) SetPassword(ctx context.Context, name, password string) error {
 	if err := u.authorize(ctx, "UPDATE", name, "Users.SetPassword"); err != nil {
 		return err
@@ -226,7 +234,7 @@ func (u *Users) SetPassword(ctx context.Context, name, password string) error {
 	return u.change(ctx, name, func(user *User) error {
 		user.PasswordHash = model.Some(hash)
 		return nil
-	}, u.endSessions(ctx, name))
+	}, u.endSessions(ctx, name), u.resetFailedLogins(ctx, name))
 }
 
 // AddTenant lets a user work in a tenant.
@@ -371,26 +379,42 @@ func (s authStore) Token(ctx context.Context, id string) (*auth.Token, error) {
 // it locks the user temporarily, for loginLockDuration. The lock is a
 // protection that ends by itself: it neither ends sessions nor changes
 // authorizations, and it is not audited.
-func (s authStore) Failed(ctx context.Context, name string) error {
+//
+// The count is incremented in the database in a short transaction of its
+// own, without the kernel lock, so that concurrent failures are all
+// counted and do not wait for imports. A failure that a concurrent lock
+// overtook, or of a user that was deleted or locked meanwhile, does not
+// count.
+func (s authStore) Failed(ctx context.Context, name string) (err error) {
 	k := s.k
-	return k.userTx(ctx, func(q dialect.Querier) error {
-		u, err := k.user(ctx, q, name)
+	if err := k.requireInit(ctx, k.db); err != nil {
+		return err
+	}
+	tx, err := k.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
 		if err != nil {
-			return err
+			_ = tx.Rollback()
 		}
-		// A concurrent attempt may have locked the user meanwhile.
-		if until, ok := u.LockedUntil.Get(); ok && s.Now().Before(until) {
-			return nil
-		}
-		u.FailedLogins++
-		slog.Warn("failed login", "user", name, "failed", u.FailedLogins)
-		if u.FailedLogins >= k.maxFailedLogins {
-			until := k.timestamp().Add(k.loginLockDuration(u.FailedLogins))
-			u.LockedUntil = model.Some(until)
-			slog.Warn("user temporarily locked after failed logins", "user", name, "failed", u.FailedLogins, "until", until)
-		}
-		return k.repo.UpdateUser(ctx, q, u)
+	}()
+	failed, until, counted, err := k.repo.RecordFailedLogin(ctx, tx, name, k.timestamp(), func(failed int) (time.Duration, bool) {
+		return k.loginLockDuration(failed), failed >= k.maxFailedLogins
 	})
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if counted {
+		slog.Warn("failed login", "user", name, "failed", failed)
+		if t, ok := until.Get(); ok {
+			slog.Warn("user temporarily locked after failed logins", "user", name, "failed", failed, "until", t)
+		}
+	}
+	return nil
 }
 
 // loginLockDuration is the temporary lock after the failed-th failed login
@@ -408,16 +432,14 @@ func (k *Kernel) loginLockDuration(failed int) time.Duration {
 	return min(d, k.maxFailedLoginLock)
 }
 
+// Succeeded resets the failed logins and ends a temporary lock, without
+// the kernel lock; it writes only if there is something to reset.
 func (s authStore) Succeeded(ctx context.Context, name string) error {
 	k := s.k
-	return k.userTx(ctx, func(q dialect.Querier) error {
-		u, err := k.user(ctx, q, name)
-		if err != nil || u.FailedLogins == 0 && !u.LockedUntil.Valid() {
-			return err
-		}
-		u.FailedLogins, u.LockedUntil = 0, model.None[time.Time]()
-		return k.repo.UpdateUser(ctx, q, u)
-	})
+	if err := k.requireInit(ctx, k.db); err != nil {
+		return err
+	}
+	return k.repo.ResetFailedLogins(ctx, k.db, name)
 }
 
 // Principal is a user signed in to a request.

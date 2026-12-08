@@ -189,6 +189,50 @@ func TestBasicAndBearer(t *testing.T) {
 	}
 }
 
+// TestMalformedHash refuses a stored hash that is not well formed, also
+// with the password it was made from, and counts the attempt; the check
+// runs against the dummy hash instead.
+func TestMalformedHash(t *testing.T) {
+	withHashParams(t, 8, 1, 1)
+	ctx := context.Background()
+	good, _ := HashPassword("pw")
+	parts := strings.Split(good, "$")
+	malformed := []string{
+		"", "pw", good[1:], strings.Replace(good, "argon2id", "argon2i", 1),
+		strings.Join([]string{"", parts[1], parts[2], "m=8,t=0,p=1", parts[4], parts[5]}, "$"), // panics in Argon2id
+		strings.Join([]string{"", parts[1], parts[2], parts[3], parts[4], ""}, "$"),
+		strings.Join([]string{"", parts[1], parts[2], parts[3], parts[4], "!"}, "$"),
+	}
+	for _, h := range malformed {
+		if _, _, _, ok := parseHash(h); ok {
+			t.Errorf("hash %q is well formed", h)
+		}
+		s := &memStore{accounts: map[string]*Account{"anna": {User: User{Name: "anna"}, PasswordHash: model.Some(h)}},
+			failed: map[string]int{}, now: time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)}
+		for _, pw := range []string{"pw", h} {
+			if _, err := Login(ctx, s, "anna", pw); !errors.Is(err, ErrInvalid) {
+				t.Errorf("hash %q with %q: %v", h, pw, err)
+			}
+		}
+		if s.failed["anna"] != 2 {
+			t.Errorf("hash %q: %d failures, want 2", h, s.failed["anna"])
+		}
+	}
+	if _, _, _, ok := parseHash(good); !ok {
+		t.Errorf("hash %q is not well formed", good)
+	}
+
+	// The dummy hash has the current parameters and matches nothing.
+	d := dummyHash()
+	if p, _, _, ok := parseHash(d); !ok || p != hashParams || !strings.HasPrefix(d, "$argon2id$v=19$m=8,t=1,p=1$") || CheckPassword(d, "") || CheckPassword(d, "go-runtime") {
+		t.Errorf("dummy hash %s", d)
+	}
+	withHashParams(t, 16, 2, 1)
+	if d := dummyHash(); !strings.HasPrefix(d, "$argon2id$v=19$m=16,t=2,p=1$") {
+		t.Errorf("dummy hash after a change of the parameters: %s", d)
+	}
+}
+
 func TestSessionCookie(t *testing.T) {
 	hash, _ := HashPassword("pw")
 	s := &memStore{accounts: map[string]*Account{"anna": {User: User{Name: "anna", Tenants: []string{"ACME"}}, PasswordHash: model.Some(hash)}},

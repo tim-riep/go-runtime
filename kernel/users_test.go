@@ -20,10 +20,12 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/tim-riep/go-runtime/internal/auth"
+	"github.com/tim-riep/go-runtime/internal/testutil"
 	"github.com/tim-riep/go-runtime/kernel"
 	"github.com/tim-riep/go-runtime/model"
 	"github.com/tim-riep/go-runtime/rterr"
@@ -165,6 +167,65 @@ func TestUsers(t *testing.T) {
 			t.Errorf("after unlock: %v", err)
 		}
 
+		wrong := func(n int) {
+			t.Helper()
+			for range n {
+				if _, err := basic("anna", "wrong"); !errors.Is(err, auth.ErrInvalid) {
+					t.Fatal(err)
+				}
+			}
+		}
+		// A new password ends a temporary lock and resets the counter; it
+		// works at once.
+		wrong(5)
+		lockedUntil(now.Truncate(time.Microsecond).Add(time.Minute), 5)
+		if err := us.SetPassword(ctx, "anna", "fresh"); err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := us.Get(ctx, "anna"); u.FailedLogins != 0 || u.LockedUntil.Valid() || u.Status != "active" {
+			t.Fatalf("after a new password: %+v", u)
+		}
+		if _, err := basic("anna", "fresh"); err != nil {
+			t.Errorf("new password after a temporary lock: %v", err)
+		}
+		// A new password does not end the lock by an administrator, but
+		// resets the counter.
+		wrong(3)
+		if err := us.Lock(ctx, "anna"); err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := us.Get(ctx, "anna"); u.Status != "locked" || u.FailedLogins != 3 {
+			t.Fatalf("after lock with failed logins: %+v", u)
+		}
+		if err := us.SetPassword(ctx, "anna", "secret"); err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := us.Get(ctx, "anna"); u.Status != "locked" || !u.LockedAt.Valid() || u.FailedLogins != 0 || u.LockedUntil.Valid() {
+			t.Fatalf("new password of a locked user: %+v", u)
+		}
+		if _, err := basic("anna", "secret"); !errors.Is(err, auth.ErrInvalid) {
+			t.Error("a locked user signed in after a new password")
+		}
+		if err := us.Unlock(ctx, "anna"); err != nil {
+			t.Fatal(err)
+		}
+		// Locking during a temporary lock keeps the counter and the
+		// temporary lock.
+		wrong(5)
+		until := now.Truncate(time.Microsecond).Add(time.Minute)
+		if err := us.Lock(ctx, "anna"); err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := us.Get(ctx, "anna"); u.Status != "locked" || u.FailedLogins != 5 || !u.LockedUntil.Or(time.Time{}).Equal(until) {
+			t.Fatalf("lock during a temporary lock: %+v", u)
+		}
+		if err := us.Unlock(ctx, "anna"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := basic("anna", "secret"); err != nil {
+			t.Errorf("after unlock: %v", err)
+		}
+
 		// The lock by an administrator lasts until the user is unlocked.
 		if err := us.Lock(ctx, "anna"); err != nil {
 			t.Fatal(err)
@@ -203,4 +264,74 @@ func TestUsers(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// TestConcurrentFailedLogins signs in with wrong passwords concurrently:
+// every failure counts, and once the threshold is reached concurrent
+// failures do not count past the lock.
+func TestConcurrentFailedLogins(t *testing.T) {
+	t.Parallel()
+	for _, db := range testutil.Databases(t) {
+		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			open := func(cfg kernel.Config) *kernel.Kernel {
+				k, err := kernel.OpenConfig(ctx, db.DSN, cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { k.Close() })
+				return k
+			}
+			basic := func(k *kernel.Kernel, user, pw string) error {
+				r := httptest.NewRequest("GET", "/", nil)
+				r.SetBasicAuth(user, pw)
+				_, err := k.Authenticate(ctx, r, []string{model.AuthBasic})
+				return err
+			}
+			run := func(k *kernel.Kernel, goroutines, each int) {
+				t.Helper()
+				var wg sync.WaitGroup
+				errs := make(chan error, goroutines*each)
+				for range goroutines {
+					wg.Go(func() {
+						for range each {
+							if err := basic(k, "anna", "wrong"); !errors.Is(err, auth.ErrInvalid) {
+								errs <- err
+							}
+						}
+					})
+				}
+				wg.Wait()
+				close(errs)
+				for err := range errs {
+					t.Fatal(err)
+				}
+			}
+
+			k := open(kernel.Config{MaxFailedLogins: 1000})
+			if _, err := k.Init(ctx, kernel.Options{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := k.Users().Create(ctx, "anna", "secret", kernel.UserOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			run(k, 50, 4)
+			if u, err := k.Users().Get(ctx, "anna"); err != nil || u.FailedLogins != 200 || u.LockedUntil.Valid() {
+				t.Fatalf("after 200 concurrent failures: %+v %v", u, err)
+			}
+			if err := k.Users().Unlock(ctx, "anna"); err != nil {
+				t.Fatal(err)
+			}
+
+			k2 := open(kernel.Config{})
+			ts := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+			k2.SetClock(func() time.Time { return ts })
+			run(k2, 20, 1)
+			u, err := k2.Users().Get(ctx, "anna")
+			if err != nil || u.FailedLogins != 5 || !u.LockedUntil.Or(time.Time{}).Equal(ts.Add(time.Minute)) {
+				t.Fatalf("after 20 concurrent failures: %+v %v", u, err)
+			}
+		})
+	}
 }

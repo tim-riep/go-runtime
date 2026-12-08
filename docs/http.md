@@ -67,11 +67,19 @@ an account for good:
   the right password, and take as long; the answer does not tell whether the user is locked.
 - API tokens and existing sessions keep working: the lock is per user, not per source, and
   it neither ends sessions nor changes authorizations.
-- A successful login or `rt user unlock` resets the counter and ends the lock. `rt user
-  list` shows `FAILED LOGINS` and `LOCKED UNTIL`, which stays until then, also after the
-  lock has ended.
+- A successful login, `rt user unlock` or a new password with `rt user passwd` resets the
+  counter and ends the lock. `rt user list` shows `FAILED LOGINS` and `LOCKED UNTIL`, which
+  stays until then, also after the lock has ended.
 - `rt user lock` is different: it refuses every method, ends the sessions and lasts until
-  `rt user unlock`.
+  `rt user unlock`; `rt user passwd` does not end it.
+- Failed logins are counted atomically in the database, without the kernel lock, so
+  concurrent attempts are all counted and do not wait for package imports.
+- Every refused password attempt runs one Argon2id check with the current parameters, also
+  for unknown users, users without a password and malformed stored hashes. A stored hash
+  keeps the parameters it was made with, so after a future change of the parameters its
+  check takes the time of its own parameters until the password is set again. A wrong
+  password of an existing user that is not locked also writes the counter, a small
+  difference next to the Argon2id check.
 - Trade-off: whoever tries about once per 15 minutes can still keep one account from
   signing in with its password; tokens and sessions are not affected.
 - Users that kernel versions before 23 locked after failed logins stay locked until `rt user

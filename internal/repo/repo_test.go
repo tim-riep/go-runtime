@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -398,4 +399,129 @@ func TestNewID(t *testing.T) {
 		seen[id] = true
 		prev = id
 	}
+}
+
+// TestRecordFailedLogin counts failed logins concurrently on the pool,
+// each in a transaction of its own and without the kernel lock: no
+// increment is lost, and a lock stops further counting.
+func TestRecordFailedLogin(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, none, func(e *env) {
+		at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+		for _, u := range []*repo.User{{Name: "anna", Status: "active"}, {Name: "bert", Status: "active"}, {Name: "carl", Status: "locked", LockedAt: model.Some(at)}} {
+			u.CreatedAt = at
+			if err := e.r.InsertUser(e.ctx, e.db, u); err != nil {
+				e.t.Fatal(err)
+			}
+		}
+		type result struct {
+			failed  int
+			until   model.Optional[time.Time]
+			counted bool
+			err     error
+		}
+		record := func(name string, now time.Time, threshold int, lock time.Duration) result {
+			tx, err := e.db.BeginTx(e.ctx, nil)
+			if err != nil {
+				return result{err: err}
+			}
+			failed, until, counted, err := e.r.RecordFailedLogin(e.ctx, tx, name, now, func(failed int) (time.Duration, bool) {
+				return lock, failed >= threshold
+			})
+			if err != nil {
+				_ = tx.Rollback()
+				return result{err: err}
+			}
+			return result{failed, until, counted, tx.Commit()}
+		}
+		concurrently := func(n int, name string, now time.Time, threshold int, lock time.Duration) []result {
+			out := make([]result, n)
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Go(func() { out[i] = record(name, now, threshold, lock) })
+			}
+			wg.Wait()
+			for _, r := range out {
+				if r.err != nil {
+					e.t.Fatal(r.err)
+				}
+			}
+			return out
+		}
+		stored := func(name string) *repo.User {
+			e.t.Helper()
+			list, err := e.r.Users(e.ctx, e.db, name)
+			if err != nil || len(list) != 1 {
+				e.t.Fatalf("user %s: %v %v", name, list, err)
+			}
+			return list[0]
+		}
+
+		// Every increment counts and returns its own count.
+		var counts []int
+		for _, r := range concurrently(50, "anna", at, 1000, time.Minute) {
+			if !r.counted || r.until.Valid() {
+				e.t.Fatalf("result %+v", r)
+			}
+			counts = append(counts, r.failed)
+		}
+		slices.Sort(counts)
+		for i, c := range counts {
+			if c != i+1 {
+				e.t.Fatalf("counts %v, want 1..50", counts)
+			}
+		}
+		if u := stored("anna"); u.FailedLogins != 50 || u.LockedUntil.Valid() {
+			e.t.Fatalf("anna: %+v", u)
+		}
+
+		// At the threshold the user is locked; later failures do not count.
+		n := 0
+		for _, r := range concurrently(20, "bert", at, 5, time.Minute) {
+			if r.counted {
+				n++
+				if r.failed == 5 && r.until != model.Some(at.Add(time.Minute)) || r.failed < 5 && r.until.Valid() || r.failed > 5 {
+					e.t.Errorf("result %+v", r)
+				}
+			}
+		}
+		if n != 5 {
+			e.t.Errorf("%d failures counted, want 5", n)
+		}
+		if u := stored("bert"); u.FailedLogins != 5 || u.LockedUntil != model.Some(at.Add(time.Minute)) {
+			e.t.Fatalf("bert: %+v", u)
+		}
+		// When the lock has ended, a failure counts again.
+		if r := record("bert", at.Add(time.Minute), 5, 2*time.Minute); r.err != nil || !r.counted || r.failed != 6 || r.until != model.Some(at.Add(3*time.Minute)) {
+			e.t.Errorf("after the lock: %+v", r)
+		}
+
+		// Users locked by an administrator and unknown users do not count.
+		for _, name := range []string{"carl", "nobody"} {
+			if r := record(name, at, 5, time.Minute); r.err != nil || r.counted {
+				e.t.Errorf("%s: %+v", name, r)
+			}
+		}
+		if u := stored("carl"); u.FailedLogins != 0 || u.Status != "locked" {
+			e.t.Errorf("carl: %+v", u)
+		}
+
+		// ResetFailedLogins clears the counter and writes NULL, not "", as
+		// the end of the lock; the administrator lock stays.
+		for _, name := range []string{"bert", "carl"} {
+			if err := e.r.ResetFailedLogins(e.ctx, e.db, name); err != nil {
+				e.t.Fatal(err)
+			}
+		}
+		if u := stored("bert"); u.FailedLogins != 0 || u.LockedUntil.Valid() || u.Status != "active" {
+			e.t.Errorf("bert after the reset: %+v", u)
+		}
+		if u := stored("carl"); u.Status != "locked" || !u.LockedAt.Valid() {
+			e.t.Errorf("carl after the reset: %+v", u)
+		}
+		var isNull bool
+		if err := e.db.QueryRowContext(e.ctx, `SELECT "LOCKED_UNTIL" IS NULL FROM "/RT/USERS" WHERE "USER_NAME" = 'bert'`).Scan(&isNull); err != nil || !isNull {
+			e.t.Errorf("LOCKED_UNTIL after the reset: null %v, %v", isNull, err)
+		}
+	})
 }

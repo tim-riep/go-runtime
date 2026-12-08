@@ -100,7 +100,8 @@ Commands:
   user list                list users
   user lock|unlock <name>  lock a user until it is unlocked, or unlock it and end a temporary
                            lock and its failed logins
-  user passwd <name>       set the password of a user from standard input
+  user passwd <name>       set the password of a user from standard input; ends a temporary
+                           lock and its failed logins
   user tenant add|remove <name> <tenant>
                            let a user work in a tenant, or no longer
   token create <user> --label X [--expires 2027-01-31]
