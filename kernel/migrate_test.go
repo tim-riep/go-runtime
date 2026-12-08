@@ -16,12 +16,16 @@ package kernel_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tim-riep/go-runtime/dialect"
 	"github.com/tim-riep/go-runtime/internal/auth"
 	"github.com/tim-riep/go-runtime/internal/kernelschema"
 	"github.com/tim-riep/go-runtime/internal/testutil"
@@ -258,4 +262,144 @@ func otherDestructive(p *plan.Plan) []plan.Change {
 		}
 	}
 	return out
+}
+
+// integerKeys returns a package with a parent table whose only key is an
+// INT8 column and a child table that references it.
+func integerKeys() *model.Package {
+	field := func(name, domain string) model.Field {
+		return model.Field{Name: name, LocalName: name, Domain: domain, Origin: model.OriginTable}
+	}
+	return &model.Package{
+		Manifest: model.Manifest{ID: "TRIKEYS", Version: "1.0.0"},
+		Domains: []model.Domain{
+			{Name: "/TRIKEYS/NUMBER", Type: model.Int8},
+			{Name: "/TRIKEYS/NAME", Type: model.String},
+		},
+		Tables: []model.Table{
+			{
+				Name: "/TRIKEYS/PARENTS", DataClass: model.Application,
+				Fields:     []model.Field{field("PARENT_ID", "/TRIKEYS/NUMBER"), field("NAME", "/TRIKEYS/NAME")},
+				PrimaryKey: []string{"PARENT_ID"},
+			},
+			{
+				Name: "/TRIKEYS/CHILDREN", DataClass: model.Application,
+				Fields:     []model.Field{field("CHILD_ID", "/TRIKEYS/NUMBER"), field("PARENT_ID", "/TRIKEYS/NUMBER")},
+				PrimaryKey: []string{"CHILD_ID"},
+				ForeignKeys: []model.ForeignKey{{Name: "PARENT", Target: "/TRIKEYS/PARENTS", Origin: model.OriginTable,
+					Columns: []model.ColumnPair{{Field: "PARENT_ID", References: "PARENT_ID"}}}},
+			},
+		},
+	}
+}
+
+// oldIntegerKey gives a SQLite table the layout of kernel versions before
+// 24: its only key column is declared INTEGER and so is the alias of the
+// rowid. Creating the database with an older target version does not give
+// that layout, because the dialect declares such keys INT for every
+// version.
+func oldIntegerKey(t *testing.T, k *kernel.Kernel, table, column string) {
+	t.Helper()
+	ctx := context.Background()
+	d := k.Dialect()
+	err := d.Transact(ctx, k.DB(), dialect.TxOptions{DDL: true}, func(tx *sql.Tx) error {
+		var create string
+		if err := tx.QueryRowContext(ctx, `SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?`, table).Scan(&create); err != nil {
+			return err
+		}
+		tmp := model.RebuildName(table)
+		for _, r := range [][2]string{
+			{"CREATE TABLE " + d.QuoteIdent(table), "CREATE TABLE " + d.QuoteIdent(tmp)},
+			{d.QuoteIdent(column) + " INT NOT NULL", d.QuoteIdent(column) + " INTEGER NOT NULL"},
+		} {
+			if !strings.Contains(create, r[0]) {
+				t.Fatalf("%s: no %q in %s", table, r[0], create)
+			}
+			create = strings.Replace(create, r[0], r[1], 1)
+		}
+		for _, stmt := range []string{
+			create,
+			"INSERT INTO " + d.QuoteIdent(tmp) + " SELECT * FROM " + d.QuoteIdent(table),
+			"DROP TABLE " + d.QuoteIdent(table),
+			"ALTER TABLE " + d.QuoteIdent(tmp) + " RENAME TO " + d.QuoteIdent(table),
+		} {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("%s: %w", stmt, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestMigrateIntegerKeys migrates a SQLite database whose tables with one
+// integer key column let SQLite number a null key: kernel version 24
+// rebuilds them, so that null keys are rejected as on PostgreSQL, and keeps
+// their data and the foreign keys that reference them.
+func TestMigrateIntegerKeys(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		ctx := context.Background()
+		k.SetTargetVersion(23)
+		withData(t, k)
+		if _, err := k.Install(ctx, []*model.Package{integerKeys()}, kernel.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		mustInsert(t, k, "/TRIKEYS/PARENTS", values{"PARENT_ID": int64(7), "NAME": "seven"})
+		mustInsert(t, k, "/TRIKEYS/CHILDREN", values{"CHILD_ID": int64(1), "PARENT_ID": int64(7)})
+		consistent(t, k)
+		generation := scalar(t, k, "/RT/CODE_GENERATION", "GENERATION", "1 = 1")
+
+		old := []struct{ table, column string }{
+			{"/RT/MIGRATIONS", "VERSION"}, {"/RT/CODE_GENERATION", "ID"}, {"/TRIKEYS/PARENTS", "PARENT_ID"},
+		}
+		if k.Dialect().Name() == "sqlite" {
+			for _, o := range old {
+				oldIntegerKey(t, k, o.table, o.column)
+			}
+			d, err := k.Check(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range old {
+				want := kernel.Discrepancy{Object: o.table + "." + o.column, Problem: "type is INTEGER, expected INT"}
+				if !slices.Contains(d, want) {
+					t.Errorf("check does not report %v: %v", want, d)
+				}
+			}
+			// The old layout numbers a null key.
+			mustInsert(t, k, "/TRIKEYS/PARENTS", values{"PARENT_ID": raw{nil}, "NAME": "numbered"})
+			if _, err := k.DB().ExecContext(ctx, `DELETE FROM "/TRIKEYS/PARENTS" WHERE "NAME" = 'numbered'`); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		k.SetTargetVersion(kernelschema.Latest())
+		p, err := k.Init(ctx, kernel.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(otherDestructive(p)) != 0 || !p.Executed {
+			t.Fatalf("migration plan:\n%s", p.Text())
+		}
+		consistent(t, k)
+
+		violation(t, insert(t, k, "/RT/MIGRATIONS", values{"VERSION": raw{nil}, "APPLIED_AT": testutil.Epoch}), rterr.ViolationNotNull, "null kernel version")
+		violation(t, insert(t, k, "/TRIKEYS/PARENTS", values{"PARENT_ID": raw{nil}, "NAME": "null"}), rterr.ViolationNotNull, "null parent key")
+		violation(t, insert(t, k, "/TRIKEYS/CHILDREN", values{"CHILD_ID": int64(2), "PARENT_ID": int64(8)}), rterr.ViolationForeignKey, "missing parent")
+		mustInsert(t, k, "/TRIKEYS/CHILDREN", values{"CHILD_ID": int64(2), "PARENT_ID": int64(7)})
+
+		if n, v := count(t, k, "/RT/MIGRATIONS"), scalar(t, k, "/RT/MIGRATIONS", "VERSION", "1 = 1 ORDER BY 1 DESC LIMIT 1"); n != kernelschema.Latest() || v != int64(kernelschema.Latest()) {
+			t.Errorf("migrations: %d rows, newest %v", n, v)
+		}
+		// Compiling the packages again after the migration counts on.
+		if g, ok := scalar(t, k, "/RT/CODE_GENERATION", "GENERATION", "1 = 1").(int64); !ok || g < generation.(int64) || count(t, k, "/RT/CODE_GENERATION") != 1 {
+			t.Errorf("code generation %v, before %v", g, generation)
+		}
+		if v := scalar(t, k, "/TRIKEYS/PARENTS", "NAME", where(k, "PARENT_ID"), int64(7)); v != "seven" || count(t, k, "/TRIKEYS/CHILDREN") != 2 {
+			t.Errorf("data lost: %v", v)
+		}
+	})
 }

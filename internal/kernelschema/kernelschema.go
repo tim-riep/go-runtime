@@ -30,7 +30,7 @@ import (
 	"github.com/tim-riep/go-runtime/model"
 )
 
-//go:embed v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22 v23
+//go:embed v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22 v23 v24
 var files embed.FS
 
 // Migration is one version of the kernel tables.
@@ -65,6 +65,7 @@ var Migrations = []Migration{
 	{Version: 21, Dir: "v21"}, // package-defined object types and their objects
 	{Version: 22, Dir: "v22"}, // number ranges and their intervals
 	{Version: 23, Dir: "v23"}, // temporary locks of users after failed logins
+	{Version: 24, Dir: "v24"}, // keys of one integer column reject null on SQLite
 }
 
 // Latest returns the newest version.

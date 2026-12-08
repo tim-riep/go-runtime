@@ -49,6 +49,46 @@ func TestColumnTypes(t *testing.T) {
 	}
 }
 
+// TestIntegerKeyType checks that only the sole key column of an integer
+// type is declared INT, so that it is no alias of the rowid.
+func TestIntegerKeyType(t *testing.T) {
+	d := New()
+	field := func(name, dom string) model.Field { return model.Field{Name: name, Domain: dom} }
+	s := model.NewSchema()
+	for _, dom := range []*model.Domain{
+		{Name: "/TRDT/I4", Type: model.Int4}, {Name: "/TRDT/C3", Type: model.Char, Length: 3},
+		{Name: model.TenantDomain, Type: model.Char, Length: 16},
+	} {
+		s.Domains[dom.Name] = dom
+	}
+	s.Tables["/TRDT/SINGLE"] = &model.Table{Name: "/TRDT/SINGLE", PrimaryKey: []string{"ID"},
+		Fields: []model.Field{field("ID", "/TRDT/I4"), field("NUM", "/TRDT/I4")}}
+	s.Tables["/TRDT/COMPOSITE"] = &model.Table{Name: "/TRDT/COMPOSITE", PrimaryKey: []string{"ID", "SUB"},
+		Fields: []model.Field{field("ID", "/TRDT/I4"), field("SUB", "/TRDT/I4")}}
+	s.Tables["/TRDT/TEXT"] = &model.Table{Name: "/TRDT/TEXT", PrimaryKey: []string{"ID"},
+		Fields: []model.Field{field("ID", "/TRDT/C3")}}
+	s.Tables["/TRDT/TENANT"] = &model.Table{Name: "/TRDT/TENANT", PrimaryKey: []string{"ID"}, TenantSpecific: true,
+		Fields: []model.Field{field("ID", "/TRDT/I4")}}
+	p := s.Physical()
+	exp := d.Expected(p)
+	for _, c := range []struct{ table, column, want string }{
+		{"/TRDT/SINGLE", "ID", "INT"}, {"/TRDT/SINGLE", "NUM", "INTEGER"},
+		{"/TRDT/COMPOSITE", "ID", "INTEGER"}, {"/TRDT/COMPOSITE", "SUB", "INTEGER"},
+		{"/TRDT/TEXT", "ID", "TEXT"}, {"/TRDT/TENANT", "ID", "INTEGER"},
+	} {
+		if got := exp.Tables[c.table].Columns[c.column].Type; got != c.want {
+			t.Errorf("Expected %s.%s: %s, want %s", c.table, c.column, got, c.want)
+		}
+		create, err := d.createTable(p, p.Tables[c.table], c.table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if def := `"` + c.column + `" ` + c.want + ` `; !strings.Contains(create, def) && !strings.Contains(create, `"`+c.column+`" `+c.want+",") {
+			t.Errorf("%s has no %q:\n%s", c.table, def, create)
+		}
+	}
+}
+
 func TestColumnCheck(t *testing.T) {
 	d := New()
 	cases := []struct {

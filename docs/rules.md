@@ -91,6 +91,8 @@ validation, repository, database, Go API, JSON and CLI and never converts one in
 
 - A field with `notNull: false` accepts `null` and `""` as different values; `notNull: true`
   rejects `null` but accepts `""`.
+- Key fields reject `null` on both databases, also a single key of an integer type on SQLite
+  (from kernel version 24).
 - Domains of type CHAR and STRING may set `"allowEmpty": false` (default `true`); the kernel
   then adds a check that rejects `""`. Fixed values may be `""`, never `null`.
 - Defaults have three cases, in domains and fields alike: no `default` attribute (no

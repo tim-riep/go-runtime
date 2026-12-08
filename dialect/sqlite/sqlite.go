@@ -25,7 +25,9 @@
 //	UUID             TEXT in lower case, validated by a check
 //	BLOB             BLOB
 //
-// All tables are STRICT, so SQLite enforces the storage classes.
+// All tables are STRICT, so SQLite enforces the storage classes. A key of
+// one integer column is declared INT, not INTEGER, so it is no alias of the
+// rowid and rejects null as on PostgreSQL.
 package sqlite
 
 import (
@@ -154,9 +156,22 @@ func (*Dialect) Literal(d *model.Domain, canonical string) (string, error) {
 	return dialect.QuoteString(canonical), nil
 }
 
-func (d *Dialect) columnDef(p *model.Physical, f *model.Field) (string, error) {
+// declaredType returns the type a column of the physical table t is
+// declared with. Only the exact type name INTEGER makes the sole key of a
+// table the alias of its rowid, and SQLite then numbers a null key instead
+// of rejecting it. Such a key is declared INT, which a STRICT table stores
+// as an integer all the same.
+func (d *Dialect) declaredType(t *model.Table, f *model.Field, dom *model.Domain) string {
+	typ := d.ColumnType(dom)
+	if typ == "INTEGER" && len(t.PrimaryKey) == 1 && t.PrimaryKey[0] == f.Name {
+		return "INT"
+	}
+	return typ
+}
+
+func (d *Dialect) columnDef(p *model.Physical, t *model.Table, f *model.Field) (string, error) {
 	dom := p.Domain(f)
-	s := dialect.QuoteIdent(f.Name) + " " + d.ColumnType(dom)
+	s := dialect.QuoteIdent(f.Name) + " " + d.declaredType(t, f, dom)
 	if f.NotNull {
 		s += " NOT NULL"
 	}
@@ -172,7 +187,7 @@ func (d *Dialect) columnDef(p *model.Physical, f *model.Field) (string, error) {
 func (d *Dialect) createTable(p *model.Physical, t *model.Table, name string) (string, error) {
 	var lines []string
 	for i := range t.Fields {
-		def, err := d.columnDef(p, &t.Fields[i])
+		def, err := d.columnDef(p, t, &t.Fields[i])
 		if err != nil {
 			return "", err
 		}
@@ -248,7 +263,7 @@ func (d *Dialect) alter(cur, want *model.Physical, c, w *model.Table, chs []plan
 			return stmts, true, err
 		}
 		f := w.Field(ch.Column)
-		def, err := d.columnDef(want, f)
+		def, err := d.columnDef(want, w, f)
 		if err != nil {
 			return nil, false, err
 		}

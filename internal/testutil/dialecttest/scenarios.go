@@ -49,6 +49,7 @@ func Run(t *testing.T, d dialect.Dialect) {
 		{"FixedValues", fixedValues},
 		{"AllowEmpty", allowEmpty},
 		{"NotNull", notNull},
+		{"IntegerKeyNull", integerKeyNull},
 		{"ChangeDefaults", changeDefaults},
 		{"DecimalScaleIncrease", decimalScaleIncrease},
 		{"DecimalScaleReduction", decimalScaleReduction},
@@ -466,6 +467,63 @@ func notNull(e *Env) {
 	e.MustApply(s(false))
 	e.MustInsert(TableMain, "ID", 3)
 	e.AssertRows([][]string{{"1", ""}, {"2", ""}, {"3", Null}}, TableMain, "ID", "NAME")
+}
+
+// integerKeyNull checks that a null key is rejected in tables whose only
+// key column has an integer storage type; SQLite would number it if the
+// column were the alias of the rowid. Rebuilds that switch between one and
+// two key columns keep the data and the expected layout, and the integer
+// key of a tenant-specific table is never the only key.
+func integerKeyNull(e *Env) {
+	keys := []struct {
+		dom   string
+		value any
+		text  string
+	}{{"I4", 1, "1"}, {"I8", int64(2), "2"}, {"D52", "1.50", "1.50"}, {"B", true, "true"}}
+	var tables []*model.Table
+	for _, k := range keys {
+		tables = append(tables, Table("/TRDT/KEY_"+k.dom, []string{"K"}, Field("K", k.dom), Field("NAME", "C5")))
+	}
+	e.MustApply(Schema(domains(), tables...))
+	for _, k := range keys {
+		table := "/TRDT/KEY_" + k.dom
+		q, key := e.D.QuoteIdent(table), e.D.QuoteIdent("K")
+		e.MustInsert(table, "K", k.value, "NAME", "one")
+		e.AssertViolation(e.Insert(table, "NAME", "two"), rterr.ViolationNotNull)
+		e.AssertViolation(e.Exec("INSERT INTO "+q+" ("+key+") VALUES (NULL)"), rterr.ViolationNotNull)
+		e.AssertViolation(e.Exec("UPDATE "+q+" SET "+key+" = NULL"), rterr.ViolationNotNull)
+		e.AssertRows([][]string{{k.text, "one"}}, table, "K", "NAME")
+	}
+	e.AssertCatalog()
+
+	single := func() *model.Schema { return Schema(domains(), mainTable(Field("SUB", "I4"), Field("NAME", "C5"))) }
+	e.MustApply(single())
+	e.MustInsert(TableMain, "ID", 1, "SUB", 1, "NAME", "a")
+	e.AssertViolation(e.Insert(TableMain, "SUB", 2), rterr.ViolationNotNull)
+	composite := mainTable(Field("SUB", "I4"), Field("NAME", "C5"))
+	composite.PrimaryKey = []string{"ID", "SUB"}
+	e.MustApply(Schema(domains(), composite))
+	e.MustInsert(TableMain, "ID", 1, "SUB", 2, "NAME", "b")
+	e.AssertViolation(e.Insert(TableMain, "SUB", 3), rterr.ViolationNotNull)
+	if err := e.Exec("DELETE FROM " + e.D.QuoteIdent(TableMain) + " WHERE " + e.D.QuoteIdent("SUB") + " = 2"); err != nil {
+		e.T.Fatal(err)
+	}
+	e.MustApply(single())
+	e.AssertViolation(e.Insert(TableMain, "SUB", 3), rterr.ViolationNotNull)
+	e.AssertRows([][]string{{"1", "1", "a"}}, TableMain, "ID", "SUB", "NAME")
+
+	// Becoming tenant-specific recreates the table.
+	tenants := Table(model.TenantTable, []string{model.TenantTableKey}, model.Field{Name: model.TenantTableKey, Domain: model.TenantDomain})
+	tenant := mainTable(Field("NAME", "C5"))
+	tenant.TenantSpecific = true
+	tenantDomain := func(m map[string]*model.Domain) {
+		m["TENANT"] = &model.Domain{Name: model.TenantDomain, Type: model.Char, Length: 16}
+	}
+	e.MustApply(Schema(domains(tenantDomain), tenants, tenant))
+	e.MustInsert(model.TenantTable, model.TenantTableKey, "T1")
+	e.MustInsert(TableMain, model.TenantField, "T1", "ID", 2, "NAME", "c")
+	e.AssertViolation(e.Insert(TableMain, model.TenantField, "T1", "NAME", "d"), rterr.ViolationNotNull)
+	e.AssertRows([][]string{{"2", "c"}}, TableMain, "ID", "NAME")
 }
 
 // changeDefaults switches a default between none, a value, the empty

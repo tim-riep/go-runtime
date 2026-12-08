@@ -452,7 +452,8 @@ var migrationHooks = map[int]func(ctx context.Context, k *Kernel, q dialect.Quer
 		}
 		return k.repo.InsertLanguage(ctx, q, repo.Language{Code: model.DefaultLanguage, Name: "English"})
 	},
-	byteOrderVersion: alignTextColumns,
+	byteOrderVersion:  alignTextColumns,
+	integerKeyVersion: rebuildIntegerKeys,
 }
 
 // byteOrderVersion is the kernel version from which text columns compare
@@ -492,6 +493,60 @@ func alignTextColumns(ctx context.Context, k *Kernel, q dialect.Querier) error {
 		if len(alters) > 0 {
 			if _, err := q.ExecContext(ctx, "ALTER TABLE "+k.d.QuoteIdent(name)+" "+strings.Join(alters, ", ")); err != nil {
 				return err
+			}
+		}
+	}
+	return nil
+}
+
+// integerKeyVersion is the kernel version from which a key of one integer
+// column rejects null on SQLite.
+const integerKeyVersion = 24
+
+// rebuildIntegerKeys rebuilds the tables of a SQLite database whose only
+// key column is declared INTEGER. That column is the alias of the rowid, so
+// SQLite numbers a null key instead of rejecting it; from kernel version 24
+// such a column is declared INT. Keys that SQLite numbered before are kept.
+// Other differences of the layout are left to Check.
+func rebuildIntegerKeys(ctx context.Context, k *Kernel, q dialect.Querier) error {
+	if k.d.Name() != "sqlite" {
+		return nil
+	}
+	s, err := k.repo.Load(ctx, q)
+	if err != nil {
+		return err
+	}
+	phys := s.Physical()
+	want := k.d.Expected(phys)
+	have, err := k.d.Introspect(ctx, q)
+	if err != nil {
+		return err
+	}
+	var changes []plan.Change
+	for _, name := range slices.Sorted(maps.Keys(want.Tables)) {
+		ht, t := have.Tables[name], phys.Tables[name]
+		if ht == nil || len(t.PrimaryKey) != 1 {
+			continue
+		}
+		key := t.PrimaryKey[0]
+		if ht.Columns[key].Type == "INTEGER" && want.Tables[name].Columns[key].Type == "INT" {
+			changes = append(changes, plan.Change{Kind: plan.AlterType, Table: name, Column: key, Detail: "INTEGER -> INT"})
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	steps, err := k.d.PlanChanges(phys, phys, changes)
+	if err != nil {
+		return err
+	}
+	for _, st := range steps {
+		if st.Destructive {
+			return fmt.Errorf("rebuilding integer keys: unexpected destructive step %s", st.Description)
+		}
+		for _, stmt := range st.Statements {
+			if _, err := q.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("%s: %w", stmt, err)
 			}
 		}
 	}

@@ -138,7 +138,7 @@ func (d *Dialect) Expected(p *model.Physical) *dialect.Catalog {
 		for i := range t.Fields {
 			f := &t.Fields[i]
 			dom := p.Domain(f)
-			ct.Columns[f.Name] = dialect.CatalogColumn{Type: d.ColumnType(dom), NotNull: f.NotNull, Default: f.ResolvedDefault.Kind}
+			ct.Columns[f.Name] = dialect.CatalogColumn{Type: d.declaredType(t, f, dom), NotNull: f.NotNull, Default: f.ResolvedDefault.Kind}
 			if d.ColumnCheck(f.Name, dom) != "" {
 				ct.Constraints[model.CheckName(name, f.Name)] = true
 			}

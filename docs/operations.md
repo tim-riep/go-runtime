@@ -101,6 +101,9 @@ rt outdated
   transaction and runs `PRAGMA foreign_key_check` before commit. Changes that `ALTER TABLE`
   cannot express rebuild the table (create, copy, drop, rename), keeping the fields of all
   extending packages.
+  A key of one integer column is declared `INT`, not `INTEGER`, so it is no alias of the
+  rowid and a null key is rejected as on PostgreSQL. Init to kernel version 24 rebuilds such
+  tables of existing databases once; the plan and the dry run do not list these rebuilds.
 - PostgreSQL: DDL is transactional, operations are serialized with an advisory lock, foreign
   keys are `DEFERRABLE INITIALLY IMMEDIATE`. The kernel uses the first schema of the
   `search_path`. pgx caches prepared statements on each connection; after a schema
