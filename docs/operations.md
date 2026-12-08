@@ -106,7 +106,8 @@ rt outdated
   `search_path`. pgx caches prepared statements on each connection; after a schema
   transaction the kernel's connections drop them before their next use, since they describe
   the old column types. A server whose database is changed by another process (for example
-  the CLI) can see one failed statement per connection, which pgx then prepares again.
+  the CLI) can see each cached statement that uses a changed column fail once per
+  connection; pgx then prepares that statement again.
   `default_query_exec_mode=describe_exec` in the connection string avoids that, at the cost
   of a second round trip per statement.
 - Sessions of code: on PostgreSQL every session has its own connection with a lock timeout
