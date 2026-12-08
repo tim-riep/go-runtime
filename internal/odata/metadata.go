@@ -267,6 +267,14 @@ func (b *metaBuilder) annotate(target, term, text string) {
 	}
 }
 
+// annotateOptional adds an annotation with a text that may be absent. Only
+// null leaves the annotation out: "" is a text like any other.
+func (b *metaBuilder) annotateOptional(target, term string, text model.Optional[string]) {
+	if t, ok := text.Get(); ok {
+		b.add(target, term, String(t))
+	}
+}
+
 func (b *metaBuilder) add(target, term string, v Value) {
 	b.md.Annotations = append(b.md.Annotations, Annotation{Target: target, Term: term, Value: v})
 }
@@ -354,7 +362,7 @@ func (b *metaBuilder) entityType(t *EntityType) {
 		b.annotate(qualified, "Core.Description", textIn(t.BusinessObject.Description, b.lang))
 		b.add(qualified, FieldsAlias+".DataClass", String(string(t.BusinessObject.DataClass)))
 	default:
-		b.annotate(qualified, "Core.Description", t.Table.Description.Or(""))
+		b.annotateOptional(qualified, "Core.Description", t.Table.Description)
 		b.add(qualified, FieldsAlias+".DataClass", String(string(t.Table.DataClass)))
 	}
 	for _, a := range t.Actions {
@@ -366,13 +374,17 @@ func (b *metaBuilder) entityType(t *EntityType) {
 func (b *metaBuilder) property(target string, p *Property, t *EntityType) {
 	if l, ok := labelsIn(p.DataElement, b.lang); ok {
 		b.annotate(target, "Core.Description", l.Medium)
-		b.annotate(target, "Core.LongDescription", l.Description.Or(l.Long))
+		if d, ok := l.Description.Get(); ok {
+			b.add(target, "Core.LongDescription", String(d))
+		} else {
+			b.annotate(target, "Core.LongDescription", l.Long)
+		}
 		b.annotate(target, FieldsAlias+".ShortLabel", l.Short)
 		b.annotate(target, FieldsAlias+".MediumLabel", l.Medium)
 		b.annotate(target, FieldsAlias+".LongLabel", l.Long)
 		b.annotate(target, FieldsAlias+".Heading", l.Heading)
 	} else {
-		b.annotate(target, "Core.Description", p.Field.Description.Or(""))
+		b.annotateOptional(target, "Core.Description", p.Field.Description)
 	}
 	if p.Computed {
 		b.add(target, "Core.Computed", Bool(true))

@@ -279,6 +279,8 @@ var unsupportedOptions = map[string]bool{"$search": true, "$apply": true, "$leve
 
 // ParseQuery parses the system query options for an entity type. Options
 // without $ are custom options, such as tenant and lang, and stay unread.
+// A system query option with an empty value is an error, not the same as
+// the option left out.
 func ParseQuery(values url.Values, t *EntityType) (*Query, *Error) {
 	q := &Query{Top: -1}
 	for name := range values {
@@ -295,6 +297,11 @@ func ParseQuery(values url.Values, t *EntityType) (*Query, *Error) {
 		}
 		if len(values[name]) > 1 {
 			return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, name+" appears twice")
+		}
+		// An option that is present has a value: "" is no way to leave
+		// it out.
+		if values.Get(name) == "" {
+			return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, name+" is empty; leave it out instead")
 		}
 	}
 	var e *Error

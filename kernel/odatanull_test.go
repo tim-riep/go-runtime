@@ -76,6 +76,13 @@ func TestODataNullAndEmptyString(t *testing.T) {
 		if a := c.do("GET", itemsRoot+"Items/$count?$filter="+url.QueryEscape("NOTE eq ''"), eva, ""); a.body != "1" {
 			t.Errorf("$count of NOTE eq '': %d %s", a.status, a.body)
 		}
+		// $filter= is no filter left out, here as through COUNT of
+		// /TRBASE/ODATA.
+		for _, path := range []string{"Items?$filter=", "Items/$count?$filter=", "Items?$top=", "Items?$format=", "$metadata?$format="} {
+			if a := c.do("GET", itemsRoot+path, eva, ""); a.status != 400 && a.status != 406 {
+				t.Errorf("GET %s: %d %s, want an error", path, a.status, a.body)
+			}
+		}
 		// SQL sorts null last in ascending order.
 		if _, ids := get(t, c, eva, itemsRoot+"Items?$orderby="+url.QueryEscape("NOTE,ITEM_ID")); strings.Join(ids, ",") != "I2,I1,I3" {
 			t.Errorf("$orderby=NOTE: %v", ids)

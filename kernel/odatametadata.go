@@ -154,11 +154,16 @@ func (k *Kernel) serveMetadata(w http.ResponseWriter, r *http.Request, sr *servi
 // metadataFormat returns the format a request asks for: $format first,
 // then Accept, XML by default.
 func metadataFormat(r *http.Request) (string, *odata.Error) {
-	switch f := strings.ToLower(r.URL.Query().Get("$format")); {
-	case f == "" && acceptsOnlyJSON(r.Header.Get("Accept")):
-		return MetadataJSON, nil
-	case f == "":
+	vs, given := r.URL.Query()["$format"]
+	if !given {
+		if acceptsOnlyJSON(r.Header.Get("Accept")) {
+			return MetadataJSON, nil
+		}
 		return MetadataXML, nil
+	}
+	switch f := strings.ToLower(vs[0]); {
+	case f == "":
+		return "", odata.Errorf(http.StatusNotAcceptable, odata.CodeNotAcceptable, "$format is empty; leave it out instead")
 	case f == "xml" || strings.HasPrefix(f, "application/xml"):
 		return MetadataXML, nil
 	case f == "json" || strings.HasPrefix(f, "application/json"):

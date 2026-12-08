@@ -140,7 +140,9 @@ and activation of the extensions of the metadata.
 vocabularies Core, Validation and Capabilities of OASIS and with its own vocabulary
 [RT.Fields](odata-vocabulary.md):
 
-- `Core.Description` and `Core.LongDescription` from data elements and texts, the four
+- `Core.Description` and `Core.LongDescription` from data elements and texts (a description
+  `""` gives the annotation with `""`, a `null` one none or, for `Core.LongDescription`, the
+  long label), the four
   labels of data elements in `RT.ShortLabel`, `RT.MediumLabel`, `RT.LongLabel` and
   `RT.Heading`, and the data class in `RT.DataClass`;
 - `Core.Computed` for read-only, administrative and ETag fields and keys from UUIDs,
@@ -232,6 +234,9 @@ their filters.
 | `$select` | properties or `*` |
 | `$expand` | navigations one level deep, with `$select` inside |
 | `$skiptoken` | the offset of the next page in `@odata.nextLink` |
+
+An option given with an empty value, such as `$filter=`, answers 400 (`$format=` 406): it is
+not the same as leaving the option out.
 
 Every statement holds the tenant of the request and the authorization of the business object
 for reading, in SQL: the object of the entity, of its nearest parent with an authorization

@@ -48,7 +48,11 @@ func responseFormat(r *http.Request) (odata.Format, *odata.Error) {
 		}
 		return nil
 	}
-	if v := r.URL.Query().Get("$format"); v != "" {
+	if vs, ok := r.URL.Query()["$format"]; ok {
+		v := vs[0]
+		if v == "" {
+			return f, odata.Errorf(http.StatusNotAcceptable, odata.CodeNotAcceptable, "$format is empty; leave it out instead")
+		}
 		kind, _, _ := strings.Cut(v, ";")
 		if kind != "json" && kind != "application/json" {
 			return f, odata.Errorf(http.StatusNotAcceptable, odata.CodeNotAcceptable, v)

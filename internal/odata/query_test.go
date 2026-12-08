@@ -172,6 +172,17 @@ func TestParseQuery(t *testing.T) {
 		"$search=x":       http.StatusNotImplemented,
 		"$apply=x":        http.StatusNotImplemented,
 		"$expand=Unknown": http.StatusBadRequest,
+		// A present option with the empty value is not the option left
+		// out.
+		"$filter=":    http.StatusBadRequest,
+		"$orderby=":   http.StatusBadRequest,
+		"$select=":    http.StatusBadRequest,
+		"$expand=":    http.StatusBadRequest,
+		"$top=":       http.StatusBadRequest,
+		"$skip=":      http.StatusBadRequest,
+		"$skiptoken=": http.StatusBadRequest,
+		"$count=":     http.StatusBadRequest,
+		"$format=":    http.StatusBadRequest,
 	} {
 		if q, e := query(t, raw); e == nil || e.Status != status {
 			t.Errorf("%s: %+v %v, want status %d", raw, q, e, status)

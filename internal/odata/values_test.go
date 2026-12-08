@@ -244,6 +244,90 @@ func itemsMetadata(t *testing.T) *odata.Metadata {
 	return odata.BuildMetadata(s, m, "en")
 }
 
+// TestMetadataKeepsEmptyDescriptions checks that a description that is the
+// empty string reaches $metadata as "", while a null description leaves the
+// annotation out or falls back to the long label.
+func TestMetadataKeepsEmptyDescriptions(t *testing.T) {
+	dir := filepath.Join(testutil.ModuleRoot(t), "testdata", "odata", "TRODATA")
+	s := testutil.AddPackages(t, testutil.KernelSchema(t), testutil.Example(t, "TRBASE"), testutil.LoadDir(t, dir))
+	s.Tables["/TRODATA/REGIONS"].Description = model.Some("")
+	items := s.Tables["/TRODATA/ITEMS"]
+	for i := range items.Fields {
+		switch items.Fields[i].Name {
+		case "NOTE":
+			items.Fields[i].Description = model.Some("")
+		case "PRIORITY":
+			items.Fields[i].Description = model.None[string]()
+		}
+	}
+	name := s.DataElements["/TRODATA/NAME"]
+	texts := name.Texts["en"]
+	texts.Description = model.Some("")
+	name.Texts["en"] = texts
+	region := s.DataElements["/TRODATA/REGION"]
+	texts = region.Texts["en"]
+	texts.Description = model.None[string]()
+	region.Texts["en"] = texts
+	if err := validate.Schema(s, validate.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	m, problems := odata.Build(s, nil, s.Services["/TRODATA/ITEMS"])
+	if len(problems) > 0 {
+		t.Fatal(odata.Problems(problems))
+	}
+	md := odata.BuildMetadata(s, m, "en")
+	typeOf := func(table string) string {
+		for _, et := range md.EntityTypes {
+			if et.TechnicalName == table {
+				return md.Qualified(et.Name)
+			}
+		}
+		t.Fatalf("no entity type of %s", table)
+		return ""
+	}
+	propertyOf := func(table, field string) string {
+		for _, et := range md.EntityTypes {
+			if et.TechnicalName != table {
+				continue
+			}
+			for _, p := range et.Properties {
+				if p.TechnicalName == model.Some(field) {
+					return md.Qualified(et.Name) + "/" + p.Name
+				}
+			}
+		}
+		t.Fatalf("no property of %s-%s", table, field)
+		return ""
+	}
+	annotation := func(target, term string) (odata.Value, bool) {
+		for _, a := range md.Annotations {
+			if a.Target == target && a.Term == term && !a.Qualifier.Valid() {
+				return a.Value, true
+			}
+		}
+		return odata.Value{}, false
+	}
+	for _, c := range []struct {
+		target, term string
+		want         model.Optional[string]
+	}{
+		{typeOf("/TRODATA/REGIONS"), "Core.Description", model.Some("")},
+		{propertyOf("/TRODATA/ITEMS", "NOTE"), "Core.Description", model.Some("")},
+		{propertyOf("/TRODATA/ITEMS", "PRIORITY"), "Core.Description", model.None[string]()},
+		{propertyOf("/TRODATA/ITEMS", "NAME"), "Core.LongDescription", model.Some("")},
+		{propertyOf("/TRODATA/ITEMS", "REGION"), "Core.LongDescription", model.Some(region.Texts["en"].Long)},
+	} {
+		v, ok := annotation(c.target, c.term)
+		want, wantOK := c.want.Get()
+		switch {
+		case ok != wantOK:
+			t.Errorf("%s %s: present %v, want %v", c.target, c.term, ok, wantOK)
+		case ok && (v.Kind != odata.KindString || v.Text != want):
+			t.Errorf("%s %s = %+v, want the string %q", c.target, c.term, v, want)
+		}
+	}
+}
+
 func TestMetadataDocuments(t *testing.T) {
 	md := itemsMetadata(t)
 	md.Annotations = append(md.Annotations, odata.Annotation{Target: md.Qualified(md.EntityTypes[0].Name) + "/" + md.EntityTypes[0].Properties[0].Name, Term: "Common.Label",
