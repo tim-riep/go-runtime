@@ -130,14 +130,33 @@ func operand(o Operand, row map[string]any) (any, *Error) {
 	case Call:
 		v, err := operand(x.X, row)
 		if s, ok := v.(string); ok && err == nil {
-			if x.Func == "tolower" {
-				return strings.ToLower(s), nil
-			}
-			return strings.ToUpper(s), nil
+			return x.Apply(s), nil
 		}
 		return v, err
 	}
 	return nil, Errorf(http.StatusNotImplemented, CodeNotImplemented, "this operand")
+}
+
+// Apply applies tolower or toupper to s; only the letters A to Z change,
+// as on both databases. Every other byte stays as it is.
+func (c Call) Apply(s string) string {
+	from, to := byte('A'), byte('a')
+	if c.Func != "tolower" {
+		from, to = 'a', 'A'
+	}
+	var b []byte
+	for i := 0; i < len(s); i++ {
+		if s[i] >= from && s[i] <= from+'Z'-'A' {
+			if b == nil {
+				b = []byte(s)
+			}
+			b[i] = s[i] - from + to
+		}
+	}
+	if b == nil {
+		return s
+	}
+	return string(b)
 }
 
 func literal(l Literal) any {

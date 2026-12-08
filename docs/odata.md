@@ -247,9 +247,9 @@ kernel reads the database: the transaction buffer is empty in every request.
 `$filter` compares a property with a literal of its type or another property; literals are
 bound as parameters. Comparisons follow the two-valued logic of OData: `NOTE eq null` and
 `NOTE ne null` test for null, `NOTE eq ''` for the empty string, and `NOTE ne 'x'` is true for
-null. `tolower` and `toupper` change only the letters A to Z on both databases. Arithmetic,
-other functions, paths along navigations, `any` and `all` answer 501 with the part that is
-not supported; syntax errors answer 400 with the position.
+null. `tolower` and `toupper` change only the letters A to Z, on both databases and for
+entity sets of objects. Arithmetic, other functions, paths along navigations, `any` and `all`
+answer 501 with the part that is not supported; syntax errors answer 400 with the position.
 
 Pages have at most the size of the node, 200 by default, or less with
 `Prefer: odata.maxpagesize`. `$top` larger than a page gets `@odata.nextLink` like a query

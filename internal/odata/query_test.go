@@ -41,13 +41,19 @@ func itemRows() []map[string]any {
 
 func matching(t *testing.T, filter string) []string {
 	t.Helper()
+	return matchingIn(t, filter, itemRows())
+}
+
+// matchingIn returns the ITEM_ID of the rows that match the filter.
+func matchingIn(t *testing.T, filter string, rows []map[string]any) []string {
+	t.Helper()
 	items := itemsModel(t).Set("Items").Type
 	x, e := odata.ParseFilter(filter, items)
 	if e != nil {
 		t.Fatalf("%s: %v", filter, e)
 	}
 	var out []string
-	for _, r := range itemRows() {
+	for _, r := range rows {
 		ok, e := odata.Matches(x, r)
 		if e != nil {
 			t.Fatalf("%s: %v", filter, e)
@@ -109,6 +115,57 @@ func TestFilterMatches(t *testing.T) {
 	}
 	for filter, want := range cases {
 		if got := matching(t, filter); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", filter, got, want)
+		}
+	}
+}
+
+// TestCaseMapping shows that tolower and toupper change only the letters
+// A to Z and keep every other byte.
+func TestCaseMapping(t *testing.T) {
+	lower, upper := odata.Call{Func: "tolower"}, odata.Call{Func: "toupper"}
+	cases := []struct {
+		call     odata.Call
+		in, want string
+	}{
+		{lower, "ÄBC", "Äbc"},
+		{upper, "äbc", "äBC"},
+		{lower, "İI", "İi"},
+		{lower, "", ""},
+		{upper, "", ""},
+		{lower, "aZ9-ß", "az9-ß"},
+		{upper, "aZ9-ß", "AZ9-ß"},
+		{lower, "\xffA", "\xffa"},
+		{upper, "@[`{", "@[`{"},
+	}
+	for _, c := range cases {
+		got := c.call.Apply(c.in)
+		if got != c.want || len(got) != len(c.in) {
+			t.Errorf("%s(%q) = %q, want %q", c.call.Func, c.in, got, c.want)
+		}
+	}
+}
+
+// TestFilterCaseMappingASCII evaluates tolower and toupper in memory with
+// letters beyond A to Z.
+func TestFilterCaseMappingASCII(t *testing.T) {
+	rows := []map[string]any{
+		{"ITEM_ID": "A1", "NAME": "Äpfel"},
+		{"ITEM_ID": "A2", "NAME": "äpfel"},
+		{"ITEM_ID": "A3", "NAME": "Apfel"},
+	}
+	cases := map[string][]string{
+		"tolower(NAME) eq 'Äpfel'":          {"A1"},
+		"tolower(NAME) eq 'äpfel'":          {"A2"},
+		"toupper(NAME) eq 'ÄPFEL'":          {"A1"},
+		"toupper(NAME) eq 'äPFEL'":          {"A2"},
+		"tolower(NAME) eq 'apfel'":          {"A3"},
+		"toupper(NAME) eq 'APFEL'":          {"A3"},
+		"tolower('ÄPFEL') eq NAME":          {"A1"},
+		"toupper('äpfel') eq toupper(NAME)": {"A2"},
+	}
+	for filter, want := range cases {
+		if got := matchingIn(t, filter, rows); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", filter, got, want)
 		}
 	}

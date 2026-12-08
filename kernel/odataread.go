@@ -301,13 +301,32 @@ func odataPropertyOf(o odata.Operand) *odata.Property {
 	return nil
 }
 
+// odataFolded returns the value of an operand without properties: a
+// literal, or tolower or toupper of one, mapped in Go.
+func odataFolded(o odata.Operand) (odata.Literal, bool) {
+	switch x := o.(type) {
+	case odata.Literal:
+		return x, true
+	case odata.Call:
+		if lit, ok := odataFolded(x.X); ok {
+			return odata.Literal{Kind: lit.Kind, Text: x.Apply(lit.Text)}, true
+		}
+	}
+	return odata.Literal{}, false
+}
+
 // operand writes an operand; literals take the domain of the property
-// they are compared with.
+// they are compared with. Literals inside tolower and toupper are mapped
+// in Go: a bound parameter has the default collation of the database,
+// under which PostgreSQL would change more than the letters A to Z.
 func (q *odataQuery) operand(o odata.Operand, with *odata.Property) (string, error) {
 	switch x := o.(type) {
 	case odata.PropertyRef:
 		return q.col(x.P), nil
 	case odata.Call:
+		if lit, ok := odataFolded(x); ok {
+			return q.operand(lit, with)
+		}
 		inner, err := q.operand(x.X, with)
 		if err != nil {
 			return "", err

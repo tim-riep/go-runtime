@@ -285,6 +285,36 @@ func TestODataRead(t *testing.T) {
 	})
 }
 
+// TestODataCaseMapping shows that tolower and toupper change only the
+// letters A to Z on both databases, for columns and for literals.
+func TestODataCaseMapping(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		c := itemsKernel(t, k)
+		raw := []json.RawMessage{
+			json.RawMessage(`[{"LINK":"i7","ITEM_ID":"I7","STATUS":"NEW","NAME":"Älpha","REGION":"NORTH"},{"LINK":"i8","ITEM_ID":"I8","STATUS":"NEW","NAME":"älpha","REGION":"NORTH"}]`),
+			json.RawMessage(`[]`),
+		}
+		if _, err := k.Run(context.Background(), kernel.ExecOptions{Tenant: "BETA", User: model.Some("eva")}, "/TRODATA/SEED", "ITEMS", raw); err != nil {
+			t.Fatal(err)
+		}
+		eva := basicAuth("eva", "secret")
+		beta := func(r *http.Request) { eva(r); r.Header.Set("X-Tenant", "BETA") }
+		for f, want := range map[string]string{
+			"tolower('ÄLPHA') eq NAME":          "I7",
+			"toupper('älpha') eq toupper(NAME)": "I8",
+			"tolower(NAME) eq 'Älpha'":          "I7",
+			"toupper(NAME) eq 'äLPHA'":          "I8",
+			"toupper(NAME) eq 'ÄLPHA'":          "I7",
+			"tolower(NAME) eq 'other'":          "I9",
+		} {
+			if _, ids := get(t, c, beta, filtered(f)); strings.Join(ids, ",") != want {
+				t.Errorf("%s: %v, want %s", f, ids, want)
+			}
+		}
+	})
+}
+
 // TestODataCount counts entities in code with the authorizations of the
 // user.
 func TestODataCount(t *testing.T) {
