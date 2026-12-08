@@ -1,8 +1,8 @@
 # Runs go vet and the Go tests on every push to a branch and on pull requests,
 # against SQLite and against PostgreSQL in a service container
 # (RT_TEST_POSTGRES_DSN); the tests include the check of the license headers.
-# The lint job runs staticcheck at a pinned version (configured in
-# staticcheck.conf) and searches the pushed commits for banned terms; the
+# The lint job checks gofmt formatting, runs staticcheck at a pinned version
+# (configured in staticcheck.conf) and searches the pushed commits for banned terms; the
 # list of terms comes from the repository secret RT_BANNED_TERMS and the
 # check is skipped without it (e.g. in forks). Tags are tested by the release
 # workflows.
@@ -64,6 +64,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+
+      - name: Gofmt
+        run: |
+          unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)" || exit 1
+          if [ -n "$unformatted" ]; then echo "::error::these files need gofmt:"; echo "$unformatted"; exit 1; fi
 
       # The pinned version is bumped deliberately; it may need a newer Go
       # than go.mod, which GOTOOLCHAIN=auto downloads.

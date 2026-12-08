@@ -277,8 +277,8 @@ go test ./internal/planner ./kernel ./lang/syntax -update
 ```
 
 `.github/workflows/ci.yml` runs `go vet ./...` and `go test -timeout 40m ./...` against SQLite
-and PostgreSQL on every push to a branch and on pull requests; its `lint` job runs staticcheck
-and the check for banned terms described below.
+and PostgreSQL on every push to a branch and on pull requests; its `lint` job checks gofmt
+formatting, runs staticcheck and the check for banned terms described below.
 
 ### Repository checks
 
@@ -292,6 +292,8 @@ and the check for banned terms described below.
   code spans are ignored, and links with a scheme are not checked. All broken links are
   reported together as `file:line: target`. The same directories are skipped as for the
   license headers.
+- **gofmt.** `make lint` and the CI lint job fail when `gofmt -l` lists tracked Go files (plain
+  gofmt, no -s); the pre-commit example checks the staged Go files.
 - **staticcheck.** `make lint` runs
   `go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...` (with `GOTOOLCHAIN=auto` when the
   pinned version needs a newer Go than `go.mod`). `staticcheck.conf` keeps the default checks
