@@ -64,7 +64,7 @@ func odataCount(c *native.Context, pkg, service, entitySet string, filter model.
 		return 0, native.Raise(errClass, fmt.Sprintf("the service %s has no entity set %s", service, entitySet))
 	}
 	var expr odata.Expr
-	if f, ok := filter.Get(); ok && f != "" {
+	if f, ok := filter.Get(); ok {
 		var e *odata.Error
 		if expr, e = odata.ParseFilter(f, set.Type); e != nil {
 			return 0, native.Raise(errClass, e.Error())

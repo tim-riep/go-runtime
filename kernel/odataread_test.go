@@ -314,6 +314,7 @@ func TestODataCount(t *testing.T) {
 		for _, c := range []struct{ user, set, filter, want string }{
 			{"eva", "Nope", `null`, "has no entity set Nope"},
 			{"eva", "Items", `"NAME eq"`, "/TRBASE/ODATA_ERROR"},
+			{"eva", "Items", `""`, "/TRBASE/ODATA_ERROR"},
 			{"", "Items", `null`, "/RT/NOT_AUTHORIZED"},
 		} {
 			if _, err := count(c.user, c.set, c.filter); err == nil || !strings.Contains(err.Error(), c.want) {

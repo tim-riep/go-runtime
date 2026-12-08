@@ -303,12 +303,12 @@ func TestCheckExtension(t *testing.T) {
 	prop := typ + "/" + before.EntityTypes[0].Properties[0].Name
 	added.Annotations = append(added.Annotations, odata.Annotation{Target: prop, Term: "Core.LongDescription", Value: odata.String("Name")})
 	// A new vocabulary needs a reference.
-	added.References = append(added.References, odata.Reference{URI: "https://example.org/Common.xml", Namespace: "com.example.Common", Alias: "Common"})
+	added.References = append(added.References, odata.Reference{URI: "https://example.org/Common.xml", Namespace: "com.example.Common", Alias: model.Some("Common")})
 	added.Annotations = append(added.Annotations, odata.Annotation{Target: prop, Term: "Common.Label", Value: odata.String("Name")})
 	if err := odata.CheckExtension(before, added, "TREXT"); err != nil {
 		t.Errorf("new label rejected: %v", err)
-	} else if a := added.Annotations[len(added.Annotations)-1]; a.Origin != "TREXT" {
-		t.Errorf("origin of the new annotation %q", a.Origin)
+	} else if a := added.Annotations[len(added.Annotations)-1]; a.Origin != model.Some("TREXT") {
+		t.Errorf("origin of the new annotation %v", a.Origin)
 	}
 
 	for name, change := range map[string]func(md *odata.Metadata){

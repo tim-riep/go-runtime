@@ -95,6 +95,17 @@ func TestFilterMatches(t *testing.T) {
 		"QUANTITY eq 3 or QUANTITY eq 1 and ACTIVE eq false":   {"I1", "I2"},
 		"not ACTIVE eq true or NOTE eq 'x'":                    {"I2", "I3"},
 		"STATUS eq 'NEW' and not (NOTE eq null)":               {"I3"},
+		// null and "" stay apart: I1 has the note null, I2 "".
+		"startswith(NOTE,'')":     {"I2", "I3"},
+		"endswith(NOTE,'')":       {"I2", "I3"},
+		"contains(NAME,NOTE)":     {"I2"},
+		"startswith(NAME,NOTE)":   {"I2"},
+		"endswith(NAME,NOTE)":     {"I2"},
+		"not contains(NAME,NOTE)": {"I1", "I3"},
+		"NOTE in ('')":            {"I2"},
+		"not (NOTE eq '')":        {"I1", "I3"},
+		"tolower(NOTE) eq ''":     {"I2"},
+		"toupper(NOTE) eq null":   {"I1"},
 	}
 	for filter, want := range cases {
 		if got := matching(t, filter); !slices.Equal(got, want) {

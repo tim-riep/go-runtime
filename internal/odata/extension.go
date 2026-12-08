@@ -15,6 +15,7 @@
 package odata
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -24,143 +25,134 @@ import (
 )
 
 // The metadata in the structure /TRBASE/ODATA_METADATA, in the JSON format
-// of rt run: absent values are null, lists never.
+// of rt run: absent values are null, lists never. Members that may be
+// null are Optional or pointers, so that null and "" stay apart; the
+// others are required and reject null.
 type (
 	vmMetadata struct {
-		PackageID     string          `json:"PACKAGE_ID"`
-		ServiceName   string          `json:"SERVICE_NAME"`
-		Language      string          `json:"LANGUAGE"`
-		Namespace     string          `json:"NAMESPACE"`
-		EntitySets    []vmEntitySet   `json:"ENTITY_SETS"`
-		EntityTypes   []vmEntityType  `json:"ENTITY_TYPES"`
-		ComplexTypes  []vmComplexType `json:"COMPLEX_TYPES"`
-		Actions       []vmAction      `json:"ACTIONS"`
-		ActionImports []vmImport      `json:"ACTION_IMPORTS"`
-		Annotations   []vmAnnotation  `json:"ANNOTATIONS"`
-		References    []vmReference   `json:"REFERENCES"`
+		PackageID     required[string]          `json:"PACKAGE_ID"`
+		ServiceName   required[string]          `json:"SERVICE_NAME"`
+		Language      required[string]          `json:"LANGUAGE"`
+		Namespace     required[string]          `json:"NAMESPACE"`
+		EntitySets    required[[]vmEntitySet]   `json:"ENTITY_SETS"`
+		EntityTypes   required[[]vmEntityType]  `json:"ENTITY_TYPES"`
+		ComplexTypes  required[[]vmComplexType] `json:"COMPLEX_TYPES"`
+		Actions       required[[]vmAction]      `json:"ACTIONS"`
+		ActionImports required[[]vmImport]      `json:"ACTION_IMPORTS"`
+		Annotations   required[[]vmAnnotation]  `json:"ANNOTATIONS"`
+		References    required[[]vmReference]   `json:"REFERENCES"`
 	}
 	vmEntitySet struct {
-		Name          string      `json:"NAME"`
-		EntityType    string      `json:"ENTITY_TYPE"`
-		TechnicalName string      `json:"TECHNICAL_NAME"`
-		Bindings      []vmBinding `json:"BINDINGS"`
+		Name          required[string]      `json:"NAME"`
+		EntityType    required[string]      `json:"ENTITY_TYPE"`
+		TechnicalName required[string]      `json:"TECHNICAL_NAME"`
+		Bindings      required[[]vmBinding] `json:"BINDINGS"`
 	}
 	vmBinding struct {
-		Path   string `json:"PATH"`
-		Target string `json:"TARGET"`
+		Path   required[string] `json:"PATH"`
+		Target required[string] `json:"TARGET"`
 	}
 	vmEntityType struct {
-		Name          string         `json:"NAME"`
-		TechnicalName string         `json:"TECHNICAL_NAME"`
-		Key           []string       `json:"KEY"`
-		Properties    []vmProperty   `json:"PROPERTIES"`
-		Navigations   []vmNavigation `json:"NAVIGATIONS"`
+		Name          required[string]             `json:"NAME"`
+		TechnicalName required[string]             `json:"TECHNICAL_NAME"`
+		Key           required[[]required[string]] `json:"KEY"`
+		Properties    required[[]vmProperty]       `json:"PROPERTIES"`
+		Navigations   required[[]vmNavigation]     `json:"NAVIGATIONS"`
 	}
 	vmComplexType struct {
-		Name          string       `json:"NAME"`
-		TechnicalName string       `json:"TECHNICAL_NAME"`
-		Properties    []vmProperty `json:"PROPERTIES"`
+		Name          required[string]       `json:"NAME"`
+		TechnicalName required[string]       `json:"TECHNICAL_NAME"`
+		Properties    required[[]vmProperty] `json:"PROPERTIES"`
 	}
 	vmProperty struct {
-		Name          string  `json:"NAME"`
-		TechnicalName *string `json:"TECHNICAL_NAME"`
-		Type          string  `json:"TYPE"`
-		Nullable      bool    `json:"NULLABLE"`
-		MaxLength     *int64  `json:"MAX_LENGTH"`
-		Precision     *int64  `json:"PRECISION"`
-		Scale         *int64  `json:"SCALE"`
+		Name          required[string]       `json:"NAME"`
+		TechnicalName model.Optional[string] `json:"TECHNICAL_NAME"`
+		Type          required[string]       `json:"TYPE"`
+		Nullable      required[bool]         `json:"NULLABLE"`
+		MaxLength     model.Optional[int64]  `json:"MAX_LENGTH"`
+		Precision     model.Optional[int64]  `json:"PRECISION"`
+		Scale         model.Optional[int64]  `json:"SCALE"`
 	}
 	vmNavigation struct {
-		Name           string         `json:"NAME"`
-		Type           string         `json:"TYPE"`
-		Nullable       bool           `json:"NULLABLE"`
-		Partner        *string        `json:"PARTNER"`
-		ContainsTarget bool           `json:"CONTAINS_TARGET"`
-		Constraints    []vmConstraint `json:"CONSTRAINTS"`
+		Name           required[string]         `json:"NAME"`
+		Type           required[string]         `json:"TYPE"`
+		Nullable       required[bool]           `json:"NULLABLE"`
+		Partner        model.Optional[string]   `json:"PARTNER"`
+		ContainsTarget required[bool]           `json:"CONTAINS_TARGET"`
+		Constraints    required[[]vmConstraint] `json:"CONSTRAINTS"`
 	}
 	vmConstraint struct {
-		Property           string `json:"PROPERTY"`
-		ReferencedProperty string `json:"REFERENCED_PROPERTY"`
+		Property           required[string] `json:"PROPERTY"`
+		ReferencedProperty required[string] `json:"REFERENCED_PROPERTY"`
 	}
 	vmAction struct {
-		Name           string       `json:"NAME"`
-		TechnicalName  string       `json:"TECHNICAL_NAME"`
-		BoundTo        *string      `json:"BOUND_TO"`
-		Parameters     []vmProperty `json:"PARAMETERS"`
-		ReturnType     *string      `json:"RETURN_TYPE"`
-		ReturnNullable bool         `json:"RETURN_NULLABLE"`
-		EntitySetPath  *string      `json:"ENTITY_SET_PATH"`
+		Name           required[string]       `json:"NAME"`
+		TechnicalName  required[string]       `json:"TECHNICAL_NAME"`
+		BoundTo        model.Optional[string] `json:"BOUND_TO"`
+		Parameters     required[[]vmProperty] `json:"PARAMETERS"`
+		ReturnType     model.Optional[string] `json:"RETURN_TYPE"`
+		ReturnNullable required[bool]         `json:"RETURN_NULLABLE"`
+		EntitySetPath  model.Optional[string] `json:"ENTITY_SET_PATH"`
 	}
 	vmImport struct {
-		Name      string  `json:"NAME"`
-		Action    string  `json:"ACTION"`
-		EntitySet *string `json:"ENTITY_SET"`
+		Name      required[string]       `json:"NAME"`
+		Action    required[string]       `json:"ACTION"`
+		EntitySet model.Optional[string] `json:"ENTITY_SET"`
 	}
 	vmAnnotation struct {
-		Target    string    `json:"TARGET"`
-		Term      string    `json:"TERM"`
-		Qualifier *string   `json:"QUALIFIER"`
-		Origin    *string   `json:"ORIGIN"`
-		Value     []vmValue `json:"VALUE"`
+		Target    required[string]       `json:"TARGET"`
+		Term      required[string]       `json:"TERM"`
+		Qualifier model.Optional[string] `json:"QUALIFIER"`
+		Origin    model.Optional[string] `json:"ORIGIN"`
+		Value     required[[]vmValue]    `json:"VALUE"`
 	}
 	vmValue struct {
-		ID     int64   `json:"ID"`
-		Parent *int64  `json:"PARENT"`
-		Member *string `json:"MEMBER"`
-		Kind   string  `json:"KIND"`
-		Text   *string `json:"TEXT"`
-		Type   *string `json:"TYPE"`
+		ID     required[int64]        `json:"ID"`
+		Parent *int64                 `json:"PARENT"`
+		Member *string                `json:"MEMBER"`
+		Kind   required[string]       `json:"KIND"`
+		Text   *string                `json:"TEXT"`
+		Type   model.Optional[string] `json:"TYPE"`
 	}
 	vmReference struct {
-		URI       string  `json:"URI"`
-		Namespace string  `json:"NAMESPACE"`
-		Alias     *string `json:"ALIAS"`
+		URI       required[string]       `json:"URI"`
+		Namespace required[string]       `json:"NAMESPACE"`
+		Alias     model.Optional[string] `json:"ALIAS"`
 	}
 )
 
-// opt returns nil for "", which marks an absent value in Metadata.
-func opt(s string) *string {
-	if s == "" {
-		return nil
+// required is a member of a structure that always has a value. Reading
+// null is an error, which encoding/json completes with the path of the
+// member; it never becomes the zero value.
+type required[T any] struct{ v T }
+
+func req[T any](v T) required[T] { return required[T]{v: v} }
+
+// MarshalJSON writes the value.
+func (r required[T]) MarshalJSON() ([]byte, error) { return json.Marshal(r.v) }
+
+// UnmarshalJSON reads the value and rejects null.
+func (r *required[T]) UnmarshalJSON(b []byte) error {
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return &json.UnmarshalTypeError{Value: "null", Type: reflect.TypeFor[T]()}
 	}
-	return &s
+	return json.Unmarshal(b, &r.v)
 }
 
-func deref(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
-}
-
-func optInt(o model.Optional[int64]) *int64 {
-	if v, ok := o.Get(); ok {
-		return &v
-	}
-	return nil
-}
-
-func fromInt(p *int64) model.Optional[int64] {
-	if p == nil {
-		return model.None[int64]()
-	}
-	return model.Some(*p)
-}
-
-func vmProperties(ps []MetaProperty) []vmProperty {
+func vmProperties(ps []MetaProperty) required[[]vmProperty] {
 	out := []vmProperty{}
 	for _, p := range ps {
-		out = append(out, vmProperty{Name: p.Name, TechnicalName: opt(p.TechnicalName), Type: p.Type, Nullable: p.Nullable, MaxLength: optInt(p.MaxLength),
-			Precision: optInt(p.Precision), Scale: optInt(p.Scale)})
+		out = append(out, vmProperty{Name: req(p.Name), TechnicalName: p.TechnicalName, Type: req(p.Type), Nullable: req(p.Nullable),
+			MaxLength: p.MaxLength, Precision: p.Precision, Scale: p.Scale})
 	}
-	return out
+	return req(out)
 }
 
-func metaProperties(ps []vmProperty) []MetaProperty {
+func metaProperties(ps required[[]vmProperty]) []MetaProperty {
 	out := []MetaProperty{}
-	for _, p := range ps {
-		out = append(out, MetaProperty{Name: p.Name, TechnicalName: deref(p.TechnicalName), Type: p.Type, Nullable: p.Nullable,
-			MaxLength: fromInt(p.MaxLength), Precision: fromInt(p.Precision), Scale: fromInt(p.Scale)})
+	for _, p := range ps.v {
+		out = append(out, MetaProperty{Name: p.Name.v, TechnicalName: p.TechnicalName, Type: p.Type.v, Nullable: p.Nullable.v,
+			MaxLength: p.MaxLength, Precision: p.Precision, Scale: p.Scale})
 	}
 	return out
 }
@@ -168,47 +160,63 @@ func metaProperties(ps []vmProperty) []MetaProperty {
 // Encode returns the metadata as value of /TRBASE/ODATA_METADATA in the
 // JSON format of rt run. Values of annotations become flat trees of nodes.
 func (md *Metadata) Encode() json.RawMessage {
-	v := vmMetadata{PackageID: string(md.Package), ServiceName: md.Service, Language: md.Language, Namespace: md.Namespace,
-		EntitySets: []vmEntitySet{}, EntityTypes: []vmEntityType{}, ComplexTypes: []vmComplexType{}, Actions: []vmAction{},
-		ActionImports: []vmImport{}, Annotations: []vmAnnotation{}, References: []vmReference{}}
+	v := vmMetadata{PackageID: req(string(md.Package)), ServiceName: req(md.Service), Language: req(md.Language), Namespace: req(md.Namespace)}
+	sets := []vmEntitySet{}
 	for _, s := range md.EntitySets {
-		es := vmEntitySet{Name: s.Name, EntityType: s.EntityType, TechnicalName: s.TechnicalName, Bindings: []vmBinding{}}
+		bs := []vmBinding{}
 		for _, b := range s.Bindings {
-			es.Bindings = append(es.Bindings, vmBinding(b))
+			bs = append(bs, vmBinding{Path: req(b.Path), Target: req(b.Target)})
 		}
-		v.EntitySets = append(v.EntitySets, es)
+		sets = append(sets, vmEntitySet{Name: req(s.Name), EntityType: req(s.EntityType), TechnicalName: req(s.TechnicalName), Bindings: req(bs)})
 	}
+	v.EntitySets = req(sets)
+	types := []vmEntityType{}
 	for _, t := range md.EntityTypes {
-		et := vmEntityType{Name: t.Name, TechnicalName: t.TechnicalName, Key: append([]string{}, t.Key...), Properties: vmProperties(t.Properties),
-			Navigations: []vmNavigation{}}
-		for _, n := range t.Navigations {
-			nav := vmNavigation{Name: n.Name, Type: n.Type, Nullable: n.Nullable, Partner: opt(n.Partner), ContainsTarget: n.ContainsTarget,
-				Constraints: []vmConstraint{}}
-			for _, c := range n.Constraints {
-				nav.Constraints = append(nav.Constraints, vmConstraint(c))
-			}
-			et.Navigations = append(et.Navigations, nav)
+		key := []required[string]{}
+		for _, k := range t.Key {
+			key = append(key, req(k))
 		}
-		v.EntityTypes = append(v.EntityTypes, et)
+		navs := []vmNavigation{}
+		for _, n := range t.Navigations {
+			cs := []vmConstraint{}
+			for _, c := range n.Constraints {
+				cs = append(cs, vmConstraint{Property: req(c.Property), ReferencedProperty: req(c.ReferencedProperty)})
+			}
+			navs = append(navs, vmNavigation{Name: req(n.Name), Type: req(n.Type), Nullable: req(n.Nullable), Partner: n.Partner,
+				ContainsTarget: req(n.ContainsTarget), Constraints: req(cs)})
+		}
+		types = append(types, vmEntityType{Name: req(t.Name), TechnicalName: req(t.TechnicalName), Key: req(key), Properties: vmProperties(t.Properties),
+			Navigations: req(navs)})
 	}
+	v.EntityTypes = req(types)
+	complexTypes := []vmComplexType{}
 	for _, t := range md.ComplexTypes {
-		v.ComplexTypes = append(v.ComplexTypes, vmComplexType{Name: t.Name, TechnicalName: t.TechnicalName, Properties: vmProperties(t.Properties)})
+		complexTypes = append(complexTypes, vmComplexType{Name: req(t.Name), TechnicalName: req(t.TechnicalName), Properties: vmProperties(t.Properties)})
 	}
+	v.ComplexTypes = req(complexTypes)
+	actions := []vmAction{}
 	for _, a := range md.Actions {
-		v.Actions = append(v.Actions, vmAction{Name: a.Name, TechnicalName: a.TechnicalName, BoundTo: opt(a.BoundTo), Parameters: vmProperties(a.Parameters),
-			ReturnType: opt(a.ReturnType), ReturnNullable: a.ReturnNullable, EntitySetPath: opt(a.EntitySetPath)})
+		actions = append(actions, vmAction{Name: req(a.Name), TechnicalName: req(a.TechnicalName), BoundTo: a.BoundTo, Parameters: vmProperties(a.Parameters),
+			ReturnType: a.ReturnType, ReturnNullable: req(a.ReturnNullable), EntitySetPath: a.EntitySetPath})
 	}
+	v.Actions = req(actions)
+	imports := []vmImport{}
 	for _, a := range md.ActionImports {
-		v.ActionImports = append(v.ActionImports, vmImport{Name: a.Name, Action: a.Action, EntitySet: opt(a.EntitySet)})
+		imports = append(imports, vmImport{Name: req(a.Name), Action: req(a.Action), EntitySet: a.EntitySet})
 	}
+	v.ActionImports = req(imports)
+	anns := []vmAnnotation{}
 	for _, a := range md.Annotations {
-		va := vmAnnotation{Target: a.Target, Term: a.Term, Qualifier: opt(a.Qualifier), Origin: opt(a.Origin), Value: []vmValue{}}
-		flatten(a.Value, nil, nil, &va.Value)
-		v.Annotations = append(v.Annotations, va)
+		nodes := []vmValue{}
+		flatten(a.Value, nil, nil, &nodes)
+		anns = append(anns, vmAnnotation{Target: req(a.Target), Term: req(a.Term), Qualifier: a.Qualifier, Origin: a.Origin, Value: req(nodes)})
 	}
+	v.Annotations = req(anns)
+	refs := []vmReference{}
 	for _, r := range md.References {
-		v.References = append(v.References, vmReference{URI: r.URI, Namespace: r.Namespace, Alias: opt(r.Alias)})
+		refs = append(refs, vmReference{URI: req(r.URI), Namespace: req(r.Namespace), Alias: r.Alias})
 	}
+	v.References = req(refs)
 	out, _ := json.Marshal(v)
 	return out
 }
@@ -241,7 +249,7 @@ func kindOf(name string) (string, bool) {
 // or members.
 func flatten(v Value, parent *int64, member *string, out *[]vmValue) {
 	id := int64(len(*out) + 1)
-	n := vmValue{ID: id, Parent: parent, Member: member, Kind: kindName(v.Kind), Type: opt(v.Type)}
+	n := vmValue{ID: req(id), Parent: parent, Member: member, Kind: req(kindName(v.Kind)), Type: v.Type}
 	if v.Kind != KindCollection && v.Kind != KindRecord && v.Kind != KindNull {
 		text := v.Text
 		n.Text = &text
@@ -256,51 +264,55 @@ func flatten(v Value, parent *int64, member *string, out *[]vmValue) {
 	}
 }
 
-// DecodeMetadata reads metadata returned by an extension. It checks the
-// trees of values of annotations.
+// DecodeMetadata reads metadata returned by an extension. It rejects null
+// in members that always have a value and checks the trees of values of
+// annotations.
 func DecodeMetadata(raw json.RawMessage) (*Metadata, error) {
 	var v vmMetadata
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil, err
 	}
-	md := &Metadata{Package: model.PackageID(v.PackageID), Service: v.ServiceName, Language: v.Language, Namespace: v.Namespace}
-	for _, s := range v.EntitySets {
-		es := MetaEntitySet{Name: s.Name, EntityType: s.EntityType, TechnicalName: s.TechnicalName}
-		for _, b := range s.Bindings {
-			es.Bindings = append(es.Bindings, Binding(b))
+	md := &Metadata{Package: model.PackageID(v.PackageID.v), Service: v.ServiceName.v, Language: v.Language.v, Namespace: v.Namespace.v}
+	for _, s := range v.EntitySets.v {
+		es := MetaEntitySet{Name: s.Name.v, EntityType: s.EntityType.v, TechnicalName: s.TechnicalName.v}
+		for _, b := range s.Bindings.v {
+			es.Bindings = append(es.Bindings, Binding{Path: b.Path.v, Target: b.Target.v})
 		}
 		md.EntitySets = append(md.EntitySets, es)
 	}
-	for _, t := range v.EntityTypes {
-		et := MetaEntityType{Name: t.Name, TechnicalName: t.TechnicalName, Key: t.Key, Properties: metaProperties(t.Properties)}
-		for _, n := range t.Navigations {
-			nav := MetaNavigation{Name: n.Name, Type: n.Type, Nullable: n.Nullable, Partner: deref(n.Partner), ContainsTarget: n.ContainsTarget}
-			for _, c := range n.Constraints {
-				nav.Constraints = append(nav.Constraints, Constraint(c))
+	for _, t := range v.EntityTypes.v {
+		et := MetaEntityType{Name: t.Name.v, TechnicalName: t.TechnicalName.v, Properties: metaProperties(t.Properties)}
+		for _, k := range t.Key.v {
+			et.Key = append(et.Key, k.v)
+		}
+		for _, n := range t.Navigations.v {
+			nav := MetaNavigation{Name: n.Name.v, Type: n.Type.v, Nullable: n.Nullable.v, Partner: n.Partner, ContainsTarget: n.ContainsTarget.v}
+			for _, c := range n.Constraints.v {
+				nav.Constraints = append(nav.Constraints, Constraint{Property: c.Property.v, ReferencedProperty: c.ReferencedProperty.v})
 			}
 			et.Navigations = append(et.Navigations, nav)
 		}
 		md.EntityTypes = append(md.EntityTypes, et)
 	}
-	for _, t := range v.ComplexTypes {
-		md.ComplexTypes = append(md.ComplexTypes, MetaComplexType{Name: t.Name, TechnicalName: t.TechnicalName, Properties: metaProperties(t.Properties)})
+	for _, t := range v.ComplexTypes.v {
+		md.ComplexTypes = append(md.ComplexTypes, MetaComplexType{Name: t.Name.v, TechnicalName: t.TechnicalName.v, Properties: metaProperties(t.Properties)})
 	}
-	for _, a := range v.Actions {
-		md.Actions = append(md.Actions, MetaAction{Name: a.Name, TechnicalName: a.TechnicalName, BoundTo: deref(a.BoundTo), Parameters: metaProperties(a.Parameters),
-			ReturnType: deref(a.ReturnType), ReturnNullable: a.ReturnNullable, EntitySetPath: deref(a.EntitySetPath)})
+	for _, a := range v.Actions.v {
+		md.Actions = append(md.Actions, MetaAction{Name: a.Name.v, TechnicalName: a.TechnicalName.v, BoundTo: a.BoundTo, Parameters: metaProperties(a.Parameters),
+			ReturnType: a.ReturnType, ReturnNullable: a.ReturnNullable.v, EntitySetPath: a.EntitySetPath})
 	}
-	for _, a := range v.ActionImports {
-		md.ActionImports = append(md.ActionImports, MetaActionImport{Name: a.Name, Action: a.Action, EntitySet: deref(a.EntitySet)})
+	for _, a := range v.ActionImports.v {
+		md.ActionImports = append(md.ActionImports, MetaActionImport{Name: a.Name.v, Action: a.Action.v, EntitySet: a.EntitySet})
 	}
-	for i, a := range v.Annotations {
-		val, err := unflatten(a.Value)
+	for i, a := range v.Annotations.v {
+		val, err := unflatten(a.Value.v)
 		if err != nil {
-			return nil, fmt.Errorf("the value of annotation %d (%s of %s): %w", i+1, a.Term, a.Target, err)
+			return nil, fmt.Errorf("the value of annotation %d (%s of %s): %w", i+1, a.Term.v, a.Target.v, err)
 		}
-		md.Annotations = append(md.Annotations, Annotation{Target: a.Target, Term: a.Term, Qualifier: deref(a.Qualifier), Origin: deref(a.Origin), Value: val})
+		md.Annotations = append(md.Annotations, Annotation{Target: a.Target.v, Term: a.Term.v, Qualifier: a.Qualifier, Origin: a.Origin, Value: val})
 	}
-	for _, r := range v.References {
-		md.References = append(md.References, Reference{URI: r.URI, Namespace: r.Namespace, Alias: deref(r.Alias)})
+	for _, r := range v.References.v {
+		md.References = append(md.References, Reference{URI: r.URI.v, Namespace: r.Namespace.v, Alias: r.Alias})
 	}
 	return md, nil
 }
@@ -314,18 +326,18 @@ func unflatten(nodes []vmValue) (Value, error) {
 	var root *vmValue
 	for i := range nodes {
 		n := &nodes[i]
-		if _, ok := byID[n.ID]; ok {
-			return Value{}, fmt.Errorf("the node %d appears twice", n.ID)
+		if _, ok := byID[n.ID.v]; ok {
+			return Value{}, fmt.Errorf("the node %d appears twice", n.ID.v)
 		}
-		byID[n.ID] = n
-		kind, ok := kindOf(n.Kind)
+		byID[n.ID.v] = n
+		kind, ok := kindOf(n.Kind.v)
 		if !ok {
-			return Value{}, fmt.Errorf("the node %d has the unknown kind %q", n.ID, n.Kind)
+			return Value{}, fmt.Errorf("the node %d has the unknown kind %q", n.ID.v, n.Kind.v)
 		}
-		n.Kind = kind
+		n.Kind.v = kind
 		if n.Parent == nil {
 			if root != nil {
-				return Value{}, fmt.Errorf("the value has the roots %d and %d", root.ID, n.ID)
+				return Value{}, fmt.Errorf("the value has the roots %d and %d", root.ID.v, n.ID.v)
 			}
 			root = n
 		}
@@ -340,43 +352,43 @@ func unflatten(nodes []vmValue) (Value, error) {
 		}
 		p, ok := byID[*n.Parent]
 		if !ok {
-			return Value{}, fmt.Errorf("the parent %d of node %d does not exist", *n.Parent, n.ID)
+			return Value{}, fmt.Errorf("the parent %d of node %d does not exist", *n.Parent, n.ID.v)
 		}
 		switch {
-		case p.Kind == KindCollection && n.Member != nil:
-			return Value{}, fmt.Errorf("the item %d of a collection has a member name", n.ID)
-		case p.Kind == KindRecord && n.Member == nil:
-			return Value{}, fmt.Errorf("the member %d of a record has no name", n.ID)
-		case p.Kind != KindCollection && p.Kind != KindRecord:
-			return Value{}, fmt.Errorf("the node %d is a %s and has no children", p.ID, p.Kind)
+		case p.Kind.v == KindCollection && n.Member != nil:
+			return Value{}, fmt.Errorf("the item %d of a collection has a member name", n.ID.v)
+		case p.Kind.v == KindRecord && n.Member == nil:
+			return Value{}, fmt.Errorf("the member %d of a record has no name", n.ID.v)
+		case p.Kind.v != KindCollection && p.Kind.v != KindRecord:
+			return Value{}, fmt.Errorf("the node %d is a %s and has no children", p.ID.v, p.Kind.v)
 		}
-		children[p.ID] = append(children[p.ID], n)
+		children[p.ID.v] = append(children[p.ID.v], n)
 	}
 	seen := map[int64]bool{}
 	var build func(n *vmValue) (Value, error)
 	build = func(n *vmValue) (Value, error) {
-		if seen[n.ID] {
-			return Value{}, fmt.Errorf("the node %d is its own ancestor", n.ID)
+		if seen[n.ID.v] {
+			return Value{}, fmt.Errorf("the node %d is its own ancestor", n.ID.v)
 		}
-		seen[n.ID] = true
-		v := Value{Kind: n.Kind, Type: deref(n.Type)}
-		switch n.Kind {
+		seen[n.ID.v] = true
+		v := Value{Kind: n.Kind.v, Type: n.Type}
+		switch n.Kind.v {
 		case KindCollection, KindRecord, KindNull:
 			if n.Text != nil {
-				return Value{}, fmt.Errorf("the %s %d has a text", n.Kind, n.ID)
+				return Value{}, fmt.Errorf("the %s %d has a text", n.Kind.v, n.ID.v)
 			}
 		default:
 			if n.Text == nil {
-				return Value{}, fmt.Errorf("the %s %d has no text", n.Kind, n.ID)
+				return Value{}, fmt.Errorf("the %s %d has no text", n.Kind.v, n.ID.v)
 			}
 			v.Text = *n.Text
 		}
-		for _, c := range children[n.ID] {
+		for _, c := range children[n.ID.v] {
 			cv, err := build(c)
 			if err != nil {
 				return Value{}, err
 			}
-			if n.Kind == KindCollection {
+			if n.Kind.v == KindCollection {
 				v.Items = append(v.Items, cv)
 			} else {
 				v.Members = append(v.Members, Member{Name: *c.Member, Value: cv})
@@ -401,18 +413,67 @@ func structureOf(md *Metadata) Metadata {
 		EntityTypes: md.EntityTypes, ComplexTypes: md.ComplexTypes, Actions: md.Actions, ActionImports: md.ActionImports}
 }
 
-// annotationKey identifies an annotation.
-func annotationKey(a Annotation) string { return a.Target + "\x00" + a.Term + "\x00" + a.Qualifier }
+// annotationKey identifies an annotation; an annotation without qualifier
+// differs from every one with a qualifier.
+func annotationKey(a Annotation) string {
+	key := a.Target + "\x00" + a.Term
+	if q, ok := a.Qualifier.Get(); ok {
+		key += "\x00#" + q
+	}
+	return key
+}
+
+// checkEmptyNames rejects qualifiers, aliases and types of records that
+// are the empty string: each is null or a name.
+func checkEmptyNames(md *Metadata) error {
+	for _, r := range md.References {
+		if r.Alias == model.Some("") {
+			return fmt.Errorf("the reference to %s has the empty alias; the alias is null or a name", r.Namespace)
+		}
+	}
+	for _, a := range md.Annotations {
+		if a.Qualifier == model.Some("") {
+			return fmt.Errorf("the annotation %s of %s has the empty qualifier; the qualifier is null or a name", a.Term, a.Target)
+		}
+		if emptyType(a.Value) {
+			return fmt.Errorf("the annotation %s of %s has a record with the empty type; the type is null or a qualified name", a.Term, a.Target)
+		}
+	}
+	return nil
+}
+
+// emptyType reports whether a value contains a node whose type is the
+// empty string.
+func emptyType(v Value) bool {
+	if v.Type == model.Some("") {
+		return true
+	}
+	for _, it := range v.Items {
+		if emptyType(it) {
+			return true
+		}
+	}
+	for _, m := range v.Members {
+		if emptyType(m.Value) {
+			return true
+		}
+	}
+	return false
+}
 
 // CheckExtension checks the metadata an extension returned against what
 // it got: the structure is the same, references were only added,
 // protected annotations of the kernel are unchanged and none were added,
-// and every annotation has a target of the metadata and a term of a
-// referenced vocabulary. It marks annotations the extension added or
+// every annotation has a target of the metadata and a term of a
+// referenced vocabulary, and qualifiers, aliases and types of records are
+// null or names, never empty. It marks annotations the extension added or
 // changed with origin.
 func CheckExtension(before, after *Metadata, origin string) error {
 	if !reflect.DeepEqual(structureOf(before), structureOf(after)) {
 		return fmt.Errorf("it changed the structure of the metadata: %s", structureDiff(before, after))
+	}
+	if err := checkEmptyNames(after); err != nil {
+		return err
 	}
 	refs := map[string]Reference{}
 	for _, r := range after.References {
@@ -451,7 +512,7 @@ func CheckExtension(before, after *Metadata, origin string) error {
 		if !ok || !after.referenced(a.Term[:strings.LastIndex(a.Term, ".")]) && !after.referenced(alias) {
 			return fmt.Errorf("the term %s belongs to no referenced vocabulary; add a reference with its namespace and alias", a.Term)
 		}
-		a.Origin = origin
+		a.Origin = model.Some(origin)
 	}
 	for _, a := range before.Annotations {
 		if !kept[annotationKey(a)] && Protected(a.Term) {
@@ -464,7 +525,7 @@ func CheckExtension(before, after *Metadata, origin string) error {
 // referenced reports whether a namespace or alias is referenced.
 func (md *Metadata) referenced(name string) bool {
 	for _, r := range md.References {
-		if r.Namespace == name || r.Alias == name {
+		if r.Namespace == name || r.Alias == model.Some(name) {
 			return true
 		}
 	}

@@ -98,10 +98,10 @@ func TestServiceModel(t *testing.T) {
 		t.Errorf("actions %v: listed ones of TRDEMOFIN, those of the extension of TRDEMOOTTO", actions)
 	}
 	contacts := companies.Navigation("Contacts")
-	if contacts == nil || !contacts.Collection || contacts.Partner != "Companies" || contacts.Target.Name != "Contacts" {
+	if contacts == nil || !contacts.Collection || contacts.Partner != model.Some("Companies") || contacts.Target.Name != "Contacts" {
 		t.Errorf("navigation to contacts: %+v", contacts)
 	}
-	if n := m.Set("Contacts").Type.Navigation("Companies"); n == nil || n.Collection || n.Partner != "Contacts" {
+	if n := m.Set("Contacts").Type.Navigation("Companies"); n == nil || n.Collection || n.Partner != model.Some("Contacts") {
 		t.Errorf("navigation to the company: %+v", n)
 	}
 	if n := companies.Navigation("Countries"); n == nil || n.Collection || n.ForeignKey != "COUNTRY" {

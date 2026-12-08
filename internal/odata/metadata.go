@@ -66,7 +66,10 @@ type MetaComplexType struct {
 
 // MetaProperty is a property of a type or a parameter of an action.
 type MetaProperty struct {
-	Name, TechnicalName string
+	Name string
+	// TechnicalName is the field or component; None for the parameter _it
+	// of bound actions.
+	TechnicalName model.Optional[string]
 	// Type is the qualified type, for collections Collection(...).
 	Type      string
 	Nullable  bool
@@ -77,9 +80,10 @@ type MetaProperty struct {
 
 // MetaNavigation is a navigation of an entity type.
 type MetaNavigation struct {
-	Name, Type     string
-	Nullable       bool
-	Partner        string
+	Name, Type string
+	Nullable   bool
+	// Partner is the navigation back; None if there is none.
+	Partner        model.Optional[string]
 	ContainsTarget bool
 	Constraints    []Constraint
 }
@@ -87,39 +91,46 @@ type MetaNavigation struct {
 // Constraint is a referential constraint of a navigation.
 type Constraint struct{ Property, ReferencedProperty string }
 
-// MetaAction is an action; bound actions name their type in BoundTo.
+// MetaAction is an action; bound actions name their type in BoundTo,
+// which is None for unbound ones.
 type MetaAction struct {
 	Name, TechnicalName string
-	BoundTo             string
+	BoundTo             model.Optional[string]
 	Parameters          []MetaProperty
-	// ReturnType is empty for actions without result.
-	ReturnType     string
+	// ReturnType is None for actions without result.
+	ReturnType     model.Optional[string]
 	ReturnNullable bool
-	// EntitySetPath is _it for bound actions that return their instance.
-	EntitySetPath string
+	// EntitySetPath is _it for bound actions that return their instance,
+	// None otherwise.
+	EntitySetPath model.Optional[string]
 }
 
 // MetaActionImport offers a static action in the entity container.
 type MetaActionImport struct {
-	Name, Action, EntitySet string
+	Name, Action string
+	// EntitySet is None for actions that return no entities.
+	EntitySet model.Optional[string]
 }
 
 // Annotation applies a term to a target.
 type Annotation struct {
 	// Target is the path of the annotated element, such as
 	// TRDEMOFIN.TRDEMOFIN_COMPANIES/NAME or TRDEMOFIN.Container/Companies.
-	Target    string
-	Term      string
-	Qualifier string
+	Target string
+	Term   string
+	// Qualifier is None for annotations without qualifier.
+	Qualifier model.Optional[string]
 	// Origin is the package of the extension that added or changed it;
-	// empty for annotations of the kernel.
-	Origin string
+	// None for annotations of the kernel.
+	Origin model.Optional[string]
 	Value  Value
 }
 
 // Reference refers to a vocabulary.
 type Reference struct {
-	URI, Namespace, Alias string
+	URI, Namespace string
+	// Alias is None for references without alias.
+	Alias model.Optional[string]
 }
 
 // Kinds of values of annotations.
@@ -149,9 +160,10 @@ var ValueKinds = []string{KindString, KindBoolean, KindInteger, KindDecimal, Kin
 // form, a collection of values or a record of members. Members whose
 // names start with @ annotate the record.
 type Value struct {
-	Kind    string
-	Text    string
-	Type    string
+	Kind string
+	Text string
+	// Type is the qualified type of a record; None if it has none.
+	Type    model.Optional[string]
 	Items   []Value
 	Members []Member
 }
@@ -228,10 +240,10 @@ type metaBuilder struct {
 func BuildMetadata(s *model.Schema, m *Model, lang string) *Metadata {
 	md := &Metadata{Package: m.Service.Owner, Service: m.Service.Name, Language: lang, Namespace: m.Namespace,
 		References: []Reference{
-			{URI: "https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Core.V1.xml", Namespace: CoreNamespace, Alias: "Core"},
-			{URI: "https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Validation.V1.xml", Namespace: ValidationNamespace, Alias: "Validation"},
-			{URI: "https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Capabilities.V1.xml", Namespace: CapabilitiesNamespace, Alias: "Capabilities"},
-			{URI: "../../" + VocabularyPath + ".xml", Namespace: FieldsNamespace, Alias: FieldsAlias},
+			{URI: "https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Core.V1.xml", Namespace: CoreNamespace, Alias: model.Some("Core")},
+			{URI: "https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Validation.V1.xml", Namespace: ValidationNamespace, Alias: model.Some("Validation")},
+			{URI: "https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Capabilities.V1.xml", Namespace: CapabilitiesNamespace, Alias: model.Some("Capabilities")},
+			{URI: "../../" + VocabularyPath + ".xml", Namespace: FieldsNamespace, Alias: model.Some(FieldsAlias)},
 		}}
 	b := &metaBuilder{s: s, m: m, md: md, lang: lang, complex: map[string]bool{}}
 	b.annotate(md.Container(), "Core.Description", textIn(m.Service.Description, lang))
@@ -317,7 +329,7 @@ func (b *metaBuilder) entityType(t *EntityType) {
 		if !p.Elementary() {
 			mp = b.component(*p.Component)
 		}
-		mp.Name, mp.TechnicalName, mp.Nullable = p.Name, p.Field.Name, p.Nullable
+		mp.Name, mp.TechnicalName, mp.Nullable = p.Name, model.Some(p.Field.Name), p.Nullable
 		et.Properties = append(et.Properties, mp)
 		b.property(qualified+"/"+p.Name, p, t)
 	}
@@ -465,24 +477,25 @@ func (b *metaBuilder) restrictions(target string, t *EntityType) {
 func (b *metaBuilder) action(a *Action) {
 	ma := MetaAction{Name: a.Name, TechnicalName: a.Action.Name}
 	if a.Type != nil {
-		ma.BoundTo = b.md.Qualified(a.Type.Name)
-		ma.Parameters = append(ma.Parameters, MetaProperty{Name: "_it", Type: ma.BoundTo})
+		ma.BoundTo = model.Some(b.md.Qualified(a.Type.Name))
+		ma.Parameters = append(ma.Parameters, MetaProperty{Name: "_it", Type: b.md.Qualified(a.Type.Name)})
 	}
 	if p, ok := a.Action.Parameter.Get(); ok {
 		if def, err := structure.Resolve(b.s, []string{b.lang}, p); err == nil {
 			ma.Parameters = append(ma.Parameters, b.components(def)...)
 		}
 	}
-	switch r := a.Action.Result.Or(""); r {
-	case "":
-	case model.ResultSelf:
-		ma.ReturnType = ma.BoundTo
-		if a.Type != nil {
-			ma.EntitySetPath = "_it"
-		}
-	default:
-		if def, err := structure.Resolve(b.s, []string{b.lang}, r); err == nil {
-			ma.ReturnType = b.complexType(def)
+	if r, ok := a.Action.Result.Get(); ok {
+		switch r {
+		case model.ResultSelf:
+			ma.ReturnType = ma.BoundTo
+			if a.Type != nil {
+				ma.EntitySetPath = model.Some("_it")
+			}
+		default:
+			if def, err := structure.Resolve(b.s, []string{b.lang}, r); err == nil {
+				ma.ReturnType = model.Some(b.complexType(def))
+			}
 		}
 	}
 	b.md.Actions = append(b.md.Actions, ma)
@@ -509,7 +522,7 @@ func (b *metaBuilder) component(c structure.Component) MetaProperty {
 	default:
 		p = EdmType(&model.Domain{Type: c.Type, Length: c.Length, Decimals: c.Decimals})
 	}
-	p.Name, p.TechnicalName, p.Nullable = model.PublicName(c.Name), c.Name, !c.NotNull
+	p.Name, p.TechnicalName, p.Nullable = model.PublicName(c.Name), model.Some(c.Name), !c.NotNull
 	return p
 }
 

@@ -202,6 +202,9 @@ Rules, checked after every implementation:
   and `RT.Mandatory` — are the kernel's: implementations neither remove nor change nor add
   them. A stricter annotation would promise clients a behavior the service does not have.
 - Every annotation has a target of the metadata and a term of a referenced vocabulary.
+- Qualifiers, aliases and types of records are `null` or a non-empty name, never `""`.
+  Members that always have a value, such as `TARGET`, `NAME` or `NULLABLE`, may not be
+  `null`.
 - The implementations run without tenant and user in the language of the request, in an
   execution that only reads: changing rows or business objects, `commit` and `rollback`
   raise `/RT/SESSION_ERROR`. They have the time limit `--metadata-timeout`.

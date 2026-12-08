@@ -384,45 +384,61 @@ func (q *odataQuery) compare(c odata.Compare) (string, error) {
 // match writes contains, startswith and endswith by position, without
 // LIKE, so that no character needs escaping.
 func (q *odataQuery) match(m odata.Match) (string, error) {
-	p := odataPropertyOf(m.X)
+	p, py := odataPropertyOf(m.X), odataPropertyOf(m.Y)
 	if p == nil {
-		p = odataPropertyOf(m.Y)
+		p = py
 	}
-	nullable := p != nil && p.Nullable
+	// A null in either operand makes the match false, also below not.
+	nullable := p != nil && p.Nullable || py != nil && py.Nullable
 	if lit, ok := m.Y.(odata.Literal); ok && lit.Text == "" {
 		x, err := q.operand(m.X, p)
 		return x + " IS NOT NULL", err
 	}
-	x, err := q.operand(m.X, p)
-	if err != nil {
-		return "", err
-	}
-	y, err := q.operand(m.Y, p)
-	if err != nil {
-		return "", err
-	}
-	find := "instr(" + x + ", " + y + ")"
-	if q.sb.d.Name() != "sqlite" {
-		find = "strpos(" + x + ", " + y + ")"
-	}
-	var cond string
-	switch m.Func {
-	case "contains":
-		cond = find + " > 0"
-	case "startswith":
-		cond = find + " = 1"
-	default:
-		y2, err := q.operand(m.Y, p)
+	sqlite := q.sb.d.Name() == "sqlite"
+	if m.Func == "endswith" {
+		// SQLite counts the start of the suffix from the left: substr(x,
+		// -length(y)) would be all of x for y = "".
+		if sqlite {
+			ops, err := q.operands(p, m.X, m.X, m.Y, m.Y)
+			if err != nil {
+				return "", err
+			}
+			cond := "substr(" + ops[0] + ", length(" + ops[1] + ") - length(" + ops[2] + ") + 1) = " + ops[3]
+			return q.twoValued(cond, nullable), nil
+		}
+		ops, err := q.operands(p, m.X, m.Y, m.Y)
 		if err != nil {
 			return "", err
 		}
-		if q.sb.d.Name() == "sqlite" {
-			cond = "substr(" + x + ", -length(" + y + ")) = " + y2
-		} else {
-			cond = "right(" + x + ", length(" + y + ")) = " + y2
-		}
+		return q.twoValued("right("+ops[0]+", length("+ops[1]+")) = "+ops[2], nullable), nil
+	}
+	ops, err := q.operands(p, m.X, m.Y)
+	if err != nil {
+		return "", err
+	}
+	find := "instr(" + ops[0] + ", " + ops[1] + ")"
+	if !sqlite {
+		find = "strpos(" + ops[0] + ", " + ops[1] + ")"
+	}
+	cond := find + " > 0"
+	if m.Func == "startswith" {
+		cond = find + " = 1"
 	}
 	return q.twoValued(cond, nullable), nil
+}
+
+// operands writes operands in the given order, which is that of their
+// placeholders in the statement.
+func (q *odataQuery) operands(with *odata.Property, os ...odata.Operand) ([]string, error) {
+	out := make([]string, len(os))
+	for i, o := range os {
+		s, err := q.operand(o, with)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = s
+	}
+	return out, nil
 }
 
 // where returns the conditions joined with AND.

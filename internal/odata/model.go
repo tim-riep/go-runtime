@@ -110,8 +110,8 @@ type Navigation struct {
 	Nullable   bool
 	// Contained navigations lead to dependent entities of extensions.
 	Contained bool
-	// Partner is the navigation back, if there is one.
-	Partner string
+	// Partner is the navigation back; None if there is none.
+	Partner model.Optional[string]
 	// Constraints map fields of the source to fields of the target for
 	// navigations along a foreign key of the source; Reverse ones along a
 	// foreign key of the target to the source.
@@ -492,7 +492,7 @@ func (b *builder) navigations(t *EntityType, set *Set) {
 		parentFK = e.ForeignKey.Or("")
 		if parent := b.bySource[e.Parent.Or("")]; parent != nil && set != nil {
 			fk := t.Table.ForeignKey(parentFK)
-			t.Navigations = append(t.Navigations, &Navigation{Name: parent.Name, Target: parent, Type: parent.Type, Partner: set.Name,
+			t.Navigations = append(t.Navigations, &Navigation{Name: parent.Name, Target: parent, Type: parent.Type, Partner: model.Some(set.Name),
 				Constraints: withoutTenant(fk.Columns), ForeignKey: fk.Name})
 		}
 	}
@@ -530,12 +530,13 @@ func (b *builder) navigations(t *EntityType, set *Set) {
 }
 
 // parentName returns the name of the navigation from the entity set of a
-// dependent entity back to the set of type t, which is that of the set.
-func (b *builder) parentName(t *EntityType) string {
+// dependent entity back to the set of type t, which is that of the set;
+// None if t has no set.
+func (b *builder) parentName(t *EntityType) model.Optional[string] {
 	if set := b.bySource[t.Table.Name]; set != nil {
-		return set.Name
+		return model.Some(set.Name)
 	}
-	return ""
+	return model.None[string]()
 }
 
 // names checks that the public names are unique where OData needs them:

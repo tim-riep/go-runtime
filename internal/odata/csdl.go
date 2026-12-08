@@ -31,8 +31,8 @@ func (md *Metadata) XML() []byte {
 	for _, r := range md.References {
 		w.line(1, `<edmx:Reference Uri=%s>`, attr(r.URI))
 		alias := ""
-		if r.Alias != "" {
-			alias = " Alias=" + attr(r.Alias)
+		if al, ok := r.Alias.Get(); ok {
+			alias = " Alias=" + attr(al)
 		}
 		w.line(2, `<edmx:Include Namespace=%s%s/>`, attr(r.Namespace), alias)
 		w.line(1, `</edmx:Reference>`)
@@ -54,8 +54,8 @@ func (md *Metadata) XML() []byte {
 			if !n.Nullable && !strings.HasPrefix(n.Type, "Collection(") {
 				a += ` Nullable="false"`
 			}
-			if n.Partner != "" {
-				a += " Partner=" + attr(n.Partner)
+			if p, ok := n.Partner.Get(); ok {
+				a += " Partner=" + attr(p)
 			}
 			if n.ContainsTarget {
 				a += ` ContainsTarget="true"`
@@ -81,18 +81,18 @@ func (md *Metadata) XML() []byte {
 	}
 	for _, a := range md.Actions {
 		at := " Name=" + attr(a.Name)
-		if a.BoundTo != "" {
+		if a.BoundTo.Valid() {
 			at += ` IsBound="true"`
 		}
-		if a.EntitySetPath != "" {
-			at += " EntitySetPath=" + attr(a.EntitySetPath)
+		if p, ok := a.EntitySetPath.Get(); ok {
+			at += " EntitySetPath=" + attr(p)
 		}
 		w.line(3, `<Action%s>`, at)
 		for _, p := range a.Parameters {
 			w.line(4, `<Parameter%s/>`, propertyAttrs(p, true))
 		}
-		if a.ReturnType != "" {
-			rt := " Type=" + attr(a.ReturnType)
+		if typ, ok := a.ReturnType.Get(); ok {
+			rt := " Type=" + attr(typ)
 			if !a.ReturnNullable {
 				rt += ` Nullable="false"`
 			}
@@ -114,8 +114,8 @@ func (md *Metadata) XML() []byte {
 	}
 	for _, a := range md.ActionImports {
 		set := ""
-		if a.EntitySet != "" {
-			set = " EntitySet=" + attr(a.EntitySet)
+		if es, ok := a.EntitySet.Get(); ok {
+			set = " EntitySet=" + attr(es)
 		}
 		w.line(4, `<ActionImport Name=%s Action=%s%s/>`, attr(a.Name), attr(a.Action), set)
 	}
@@ -124,8 +124,8 @@ func (md *Metadata) XML() []byte {
 		w.line(3, `<Annotations Target=%s>`, attr(g[0].Target))
 		for _, a := range g {
 			q := ""
-			if a.Qualifier != "" {
-				q = " Qualifier=" + attr(a.Qualifier)
+			if qu, ok := a.Qualifier.Get(); ok {
+				q = " Qualifier=" + attr(qu)
 			}
 			w.annotation(4, "Term="+attr(a.Term)+q, a.Value)
 		}
@@ -233,8 +233,8 @@ func (w *xmlWriter) value(depth int, v Value) {
 		w.line(depth, "</Collection>")
 	case KindRecord:
 		typ := ""
-		if v.Type != "" {
-			typ = " Type=" + attr(v.Type)
+		if t, ok := v.Type.Get(); ok {
+			typ = " Type=" + attr(t)
 		}
 		if len(v.Members) == 0 {
 			w.line(depth, "<Record%s/>", typ)
@@ -266,8 +266,8 @@ func (md *Metadata) JSON() []byte {
 	for _, r := range md.References {
 		inc := &Object{}
 		inc.Set("$Namespace", r.Namespace)
-		if r.Alias != "" {
-			inc.Set("$Alias", r.Alias)
+		if al, ok := r.Alias.Get(); ok {
+			inc.Set("$Alias", al)
 		}
 		ref := &Object{}
 		ref.Set("$Include", []any{inc})
@@ -294,8 +294,8 @@ func (md *Metadata) JSON() []byte {
 			if n.Nullable && !collection {
 				no.Set("$Nullable", true)
 			}
-			if n.Partner != "" {
-				no.Set("$Partner", n.Partner)
+			if p, ok := n.Partner.Get(); ok {
+				no.Set("$Partner", p)
 			}
 			if n.ContainsTarget {
 				no.Set("$ContainsTarget", true)
@@ -324,11 +324,11 @@ func (md *Metadata) JSON() []byte {
 	for _, a := range md.Actions {
 		o := &Object{}
 		o.Set("$Kind", "Action")
-		if a.BoundTo != "" {
+		if a.BoundTo.Valid() {
 			o.Set("$IsBound", true)
 		}
-		if a.EntitySetPath != "" {
-			o.Set("$EntitySetPath", a.EntitySetPath)
+		if p, ok := a.EntitySetPath.Get(); ok {
+			o.Set("$EntitySetPath", p)
 		}
 		var params []any
 		for _, p := range a.Parameters {
@@ -338,9 +338,9 @@ func (md *Metadata) JSON() []byte {
 		if len(params) > 0 {
 			o.Set("$Parameter", params)
 		}
-		if a.ReturnType != "" {
+		if ret, ok := a.ReturnType.Get(); ok {
 			rt := &Object{}
-			typ, collection := strings.CutPrefix(a.ReturnType, "Collection(")
+			typ, collection := strings.CutPrefix(ret, "Collection(")
 			if collection {
 				rt.Set("$Collection", true)
 				typ = strings.TrimSuffix(typ, ")")
@@ -377,8 +377,8 @@ func (md *Metadata) JSON() []byte {
 	for _, a := range md.ActionImports {
 		o := &Object{}
 		o.Set("$Action", a.Action)
-		if a.EntitySet != "" {
-			o.Set("$EntitySet", a.EntitySet)
+		if es, ok := a.EntitySet.Get(); ok {
+			o.Set("$EntitySet", es)
 		}
 		c.Set(a.Name, o)
 	}
@@ -388,8 +388,8 @@ func (md *Metadata) JSON() []byte {
 		o := &Object{}
 		for _, a := range g {
 			key := "@" + a.Term
-			if a.Qualifier != "" {
-				key += "#" + a.Qualifier
+			if qu, ok := a.Qualifier.Get(); ok {
+				key += "#" + qu
 			}
 			o.Set(key, valueJSON(a.Value))
 		}
@@ -454,8 +454,8 @@ func valueJSON(v Value) any {
 		return items
 	case KindRecord:
 		o := &Object{}
-		if v.Type != "" {
-			o.Set("@type", "#"+v.Type)
+		if t, ok := v.Type.Get(); ok {
+			o.Set("@type", "#"+t)
 		}
 		for _, m := range v.Members {
 			o.Set(m.Name, valueJSON(m.Value))

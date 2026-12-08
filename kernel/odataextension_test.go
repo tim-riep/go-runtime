@@ -107,6 +107,10 @@ var (
       out.APPEND(b)
     end
     metadata.ANNOTATIONS = out`)
+	// blankImplementation adds a description that is the empty string,
+	// which is a value like any other.
+	blankImplementation = metadataImplementation("TREXT", "BLANK", 30, `"SERVICE_NAME": [{ "value": "/TRODATA/ITEMS" }]`, `
+    metadata.ANNOTATIONS.APPEND(/TRBASE/ODATA_ANNOTATIONS.TEXT(metadata.NAMESPACE + ".Container", "Core.LongDescription", ""))`)
 )
 
 // The implementations of TRBAD break the rules on the service of TRDEMOFIN.
@@ -131,6 +135,10 @@ var (
     var row: /TRBAD/CALLS
     row.SERVICE = metadata.SERVICE_NAME
     insert row`)
+	emptyQualifierImplementation = metadataImplementation("TRBAD", "EMPTYQUALIFIER", 4, `"PACKAGE_ID": [{ "value": "TRDEMOFIN" }]`, `
+    var a = /TRBASE/ODATA_ANNOTATIONS.TEXT(metadata.NAMESPACE + ".Container", "Core.LongDescription", "x")
+    a.QUALIFIER = ""
+    metadata.ANNOTATIONS.APPEND(a)`)
 )
 
 // recordErrors makes the default logger keep its messages at level error
@@ -183,13 +191,14 @@ func TestODataMetadataExtensions(t *testing.T) {
 
 		// Two implementations run in their order; the second sees the
 		// changes of the first.
-		if _, err := k.Install(ctx, []*model.Package{extensionPackage(t, "TREXT", uiImplementation, suffixImplementation)}, kernel.Options{}); err != nil {
+		if _, err := k.Install(ctx, []*model.Package{extensionPackage(t, "TREXT", uiImplementation, suffixImplementation, blankImplementation)}, kernel.Options{}); err != nil {
 			t.Fatal(err)
 		}
 		a := c.do("GET", items, anna, "")
 		if a.status != 200 || !strings.Contains(a.body, `<Annotation Term="UI.Placeholder" String="Enter a name"/>`) ||
 			!strings.Contains(a.body, `<edmx:Reference Uri="https://example.com/vocabularies/Example.UI.xml">`) ||
-			!strings.Contains(a.body, `<Annotation Term="Core.Description" String="Item name (checked)"/>`) {
+			!strings.Contains(a.body, `<Annotation Term="Core.Description" String="Item name (checked)"/>`) ||
+			!strings.Contains(a.body, `<Annotation Term="Core.LongDescription" String=""/>`) {
 			t.Fatalf("extended metadata: %d %s", a.status, a.body)
 		}
 		extended := a.header.Get("ETag")
@@ -240,13 +249,14 @@ func TestODataMetadataExtensions(t *testing.T) {
 		logged := recordErrors(t)
 		calls := map[string]string{"schema/tables/CALLS.json": `{ "name": "/TRBAD/CALLS", "tenantSpecific": false, "dataClass": "runtimeConfiguration",
 			"fields": [{ "name": "SERVICE", "domain": "/TRBASE/TEXT" }], "primaryKey": ["SERVICE"] }`}
-		if _, err := k.Install(ctx, []*model.Package{extensionPackage(t, "TRBAD", renameImplementation, uncomputeImplementation, writeImplementation, calls)},
+		if _, err := k.Install(ctx, []*model.Package{extensionPackage(t, "TRBAD", renameImplementation, uncomputeImplementation, writeImplementation,
+			emptyQualifierImplementation, calls)},
 			kernel.Options{}); err != nil {
 			t.Fatal(err)
 		}
 		only := func(name string) {
 			t.Helper()
-			for _, impl := range []string{"RENAME", "UNCOMPUTE", "WRITE"} {
+			for _, impl := range []string{"RENAME", "UNCOMPUTE", "WRITE", "EMPTYQUALIFIER"} {
 				change := k.Implementations().Deactivate
 				if impl == name {
 					change = k.Implementations().Activate
@@ -260,6 +270,7 @@ func TestODataMetadataExtensions(t *testing.T) {
 			{"RENAME", "changed the structure of the metadata"},
 			{"UNCOMPUTE", "removed Core.Computed"},
 			{"WRITE", "only reads"},
+			{"EMPTYQUALIFIER", "empty qualifier"},
 		} {
 			only(c2.impl)
 			if a := c.do("GET", companies, anna, ""); a.status != 500 || odataError(t, a) != "INTERNAL_ERROR" || strings.Contains(a.body, "TRBAD") {
@@ -273,7 +284,7 @@ func TestODataMetadataExtensions(t *testing.T) {
 				t.Errorf("%s: rt service metadata: %v", c2.impl, err)
 			}
 		}
-		if err := k.Implementations().Deactivate(ctx, "/TRBAD/WRITE", kernel.ImplementationOptions{}); err != nil {
+		if err := k.Implementations().Deactivate(ctx, "/TRBAD/EMPTYQUALIFIER", kernel.ImplementationOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		if a := c.do("GET", companies, anna, ""); a.status != 200 || a.body != plainCompanies.body {
