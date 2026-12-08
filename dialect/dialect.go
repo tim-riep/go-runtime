@@ -37,7 +37,9 @@ type Querier interface {
 type TxOptions struct {
 	// DDL prepares the transaction for schema changes. On SQLite, foreign
 	// key enforcement is switched off for the transaction so tables can be
-	// rebuilt, and all keys are verified before commit.
+	// rebuilt, and all keys are verified before commit. On PostgreSQL, the
+	// connections of the pool drop their cached prepared statements before
+	// their next use after the transaction.
 	DDL bool
 	// DeferForeignKeys checks foreign keys at commit instead of after each
 	// statement.

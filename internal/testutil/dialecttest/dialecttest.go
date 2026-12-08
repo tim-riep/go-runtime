@@ -64,18 +64,6 @@ type Env struct {
 	Ctx context.Context
 	// Schema is the schema whose layout the database holds.
 	Schema *model.Schema
-
-	seq int
-}
-
-// unique appends a comment that makes the text of every statement unique.
-// pgx caches prepared statements by their text on each connection, and a
-// cached statement keeps the parameter and result types of the layout at
-// the time it was prepared, so the same text fails after a column changes
-// its type. The checks are about the dialect, not about that cache.
-func (e *Env) unique(stmt string) string {
-	e.seq++
-	return fmt.Sprintf("%s /* %d */", stmt, e.seq)
 }
 
 // Open returns an empty database of the dialect and closes it when the
@@ -199,7 +187,7 @@ func (e *Env) Insert(table string, pairs ...any) error {
 		args = append(args, v)
 		binds = append(binds, e.D.Placeholder(len(args)))
 	}
-	_, err := e.DB.ExecContext(e.Ctx, e.unique("INSERT INTO "+e.D.QuoteIdent(table)+" ("+strings.Join(cols, ", ")+") VALUES ("+strings.Join(binds, ", ")+")"), args...)
+	_, err := e.DB.ExecContext(e.Ctx, "INSERT INTO "+e.D.QuoteIdent(table)+" ("+strings.Join(cols, ", ")+") VALUES ("+strings.Join(binds, ", ")+")", args...)
 	return e.D.ClassifyError(err)
 }
 
@@ -214,7 +202,7 @@ func (e *Env) MustInsert(table string, pairs ...any) {
 // Exec runs a raw statement, bypassing Encode, and returns the classified
 // error.
 func (e *Env) Exec(stmt string, args ...any) error {
-	_, err := e.DB.ExecContext(e.Ctx, e.unique(stmt), args...)
+	_, err := e.DB.ExecContext(e.Ctx, stmt, args...)
 	return e.D.ClassifyError(err)
 }
 
@@ -227,7 +215,7 @@ func (e *Env) Rows(table string, cols ...string) [][]string {
 	for i, c := range cols {
 		q[i] = e.D.QuoteIdent(c)
 	}
-	rows, err := e.DB.QueryContext(e.Ctx, e.unique("SELECT "+strings.Join(q, ", ")+" FROM "+e.D.QuoteIdent(table)+" ORDER BY "+q[0]))
+	rows, err := e.DB.QueryContext(e.Ctx, "SELECT "+strings.Join(q, ", ")+" FROM "+e.D.QuoteIdent(table)+" ORDER BY "+q[0])
 	if err != nil {
 		e.T.Fatal(err)
 	}

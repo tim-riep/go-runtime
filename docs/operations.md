@@ -103,7 +103,12 @@ rt outdated
   extending packages.
 - PostgreSQL: DDL is transactional, operations are serialized with an advisory lock, foreign
   keys are `DEFERRABLE INITIALLY IMMEDIATE`. The kernel uses the first schema of the
-  `search_path`.
+  `search_path`. pgx caches prepared statements on each connection; after a schema
+  transaction the kernel's connections drop them before their next use, since they describe
+  the old column types. A server whose database is changed by another process (for example
+  the CLI) can see one failed statement per connection, which pgx then prepares again.
+  `default_query_exec_mode=describe_exec` in the connection string avoids that, at the cost
+  of a second round trip per statement.
 - Sessions of code: on PostgreSQL every session has its own connection with a lock timeout
   (default 2 seconds), every statement runs in a savepoint and cursors are fetched in
   portions. On SQLite sessions begin their transactions deferred and read in parallel,

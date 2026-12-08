@@ -17,6 +17,10 @@
 // The kernel works in the first schema of the connection's search_path and
 // never qualifies names. All foreign keys are DEFERRABLE INITIALLY
 // IMMEDIATE, so operations such as deleting a tenant can defer them.
+//
+// The connections of a pool from Open drop their cached prepared
+// statements after schema transactions of the same pool; pools must come
+// from Open.
 package postgres
 
 import (
@@ -30,7 +34,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver
 
 	"github.com/tim-riep/go-runtime/dialect"
 	"github.com/tim-riep/go-runtime/model"
@@ -53,7 +56,12 @@ var _ dialect.Dialect = (*Dialect)(nil)
 func (*Dialect) Name() string { return "postgres" }
 
 // Open implements dialect.Dialect. dsn is a pgx connection string.
-func (*Dialect) Open(dsn string) (*sql.DB, error) { return sql.Open("pgx", dsn) }
+//
+// pgx caches prepared statements on each connection. After a schema
+// transaction of the pool (Transact with TxOptions.DDL) the connections drop
+// them before their next use, since they describe the old column types. A
+// pool that does not come from Open does not do that.
+func (*Dialect) Open(dsn string) (*sql.DB, error) { return openDB(dsn) }
 
 // QuoteIdent implements dialect.Dialect.
 func (*Dialect) QuoteIdent(name string) string { return dialect.QuoteIdent(name) }
@@ -320,8 +328,33 @@ func using(col string, from, to model.BaseType, typ string) string {
 }
 
 // Transact implements dialect.Dialect.
-func (*Dialect) Transact(ctx context.Context, db *sql.DB, opts dialect.TxOptions, fn func(tx *sql.Tx) error) (err error) {
-	tx, err := db.BeginTx(ctx, nil)
+//
+// A schema transaction (opts.DDL) runs on a connection whose cached
+// statements were dropped, and afterwards the other connections of the pool
+// drop theirs before their next use.
+func (*Dialect) Transact(ctx context.Context, db *sql.DB, opts dialect.TxOptions, fn func(tx *sql.Tx) error) error {
+	if !opts.DDL {
+		return transact(ctx, db.BeginTx, opts, fn)
+	}
+	conn, state, err := schemaConn(ctx, db)
+	// Deferred functions run in reverse order: the transaction ends first
+	// (also while a panic goes on to the caller), then the epoch advances,
+	// then the connection goes back to the pool.
+	if conn != nil {
+		defer conn.Close()
+	}
+	if state != nil {
+		defer state.epoch.Add(1)
+	}
+	if err != nil {
+		return err
+	}
+	return transact(ctx, conn.BeginTx, opts, fn)
+}
+
+// transact runs fn in a transaction that begin starts.
+func transact(ctx context.Context, begin func(context.Context, *sql.TxOptions) (*sql.Tx, error), opts dialect.TxOptions, fn func(tx *sql.Tx) error) (err error) {
+	tx, err := begin(ctx, nil)
 	if err != nil {
 		return err
 	}

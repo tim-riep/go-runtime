@@ -203,7 +203,8 @@ func (k *Kernel) Start(ctx context.Context) error {
 
 // New creates a kernel on an existing connection pool. For SQLite the pool
 // must come from the dialect's Open so every connection enforces foreign
-// keys.
+// keys. For PostgreSQL the pool must come from the dialect's Open so that
+// schema changes reset the cached statements of its connections.
 func New(db *sql.DB, d dialect.Dialect) *Kernel {
 	k, err := NewConfig(db, d, Config{})
 	if err != nil {
@@ -421,15 +422,11 @@ func (k *Kernel) Init(ctx context.Context, opts Options) (*plan.Plan, error) {
 		}
 		return result, nil
 	}
-	k.dropIdleConnections()
 	err := k.d.Transact(ctx, k.db, dialect.TxOptions{DDL: true}, func(tx *sql.Tx) error { return run(tx, true) })
 	if err != nil {
 		return nil, err
 	}
 	result.Executed = executed
-	if executed {
-		k.dropIdleConnections()
-	}
 	// The kernel packages follow in their own operation.
 	pkgs, err := k.syncKernelPackages(ctx, false)
 	if err != nil {
@@ -770,14 +767,4 @@ func logOperation(op plan.Operation) string {
 		return "LANGUAGE_REMOVE"
 	}
 	return "MIGRATE"
-}
-
-// dropIdleConnections closes the pooled connections of PostgreSQL. They
-// cache prepared statements that describe the kernel tables, which
-// PostgreSQL rejects once a migration changed the type of a column.
-func (k *Kernel) dropIdleConnections() {
-	if k.d.Name() == "postgres" {
-		k.db.SetMaxIdleConns(0)
-		k.db.SetMaxIdleConns(2)
-	}
 }

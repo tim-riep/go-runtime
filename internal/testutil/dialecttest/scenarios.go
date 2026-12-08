@@ -17,6 +17,7 @@ package dialecttest
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,6 +59,7 @@ func Run(t *testing.T, d dialect.Dialect) {
 		{"Violations", violations},
 		{"EncodeRejects", encodeRejects},
 		{"TransactPanic", transactPanic},
+		{"CachedStatementsAfterDDL", cachedStatementsAfterDDL},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -753,7 +755,7 @@ func transactPanic(e *Env) {
 	e.DB.SetMaxOpenConns(1)
 	e.MustApply(Schema(domains(), mainTable()))
 	insert := func(tx *sql.Tx, ctx context.Context, id int) error {
-		_, err := tx.ExecContext(ctx, e.unique("INSERT INTO "+e.D.QuoteIdent(TableMain)+" ("+e.D.QuoteIdent("ID")+") VALUES ("+e.D.Placeholder(1)+")"), id)
+		_, err := tx.ExecContext(ctx, "INSERT INTO "+e.D.QuoteIdent(TableMain)+" ("+e.D.QuoteIdent("ID")+") VALUES ("+e.D.Placeholder(1)+")", id)
 		return err
 	}
 	for i, ddl := range []bool{false, true} {
@@ -784,4 +786,95 @@ func transactPanic(e *Env) {
 		}
 	}
 	e.AssertRows([][]string{{"10"}, {"11"}}, TableMain, "ID")
+}
+
+// cachedStatementsAfterDDL runs the same statement texts on several
+// connections of the pool held at the same time, before and after schema
+// changes that change the types of the columns they use, and after a schema
+// change that fails. On PostgreSQL the connections cache prepared
+// statements, which must not outlive the layout they describe.
+func cachedStatementsAfterDDL(e *Env) {
+	const conns = 3
+	e.DB.SetMaxIdleConns(2 * conns)
+	s := func(id, v *model.Domain) *model.Schema {
+		return Schema([]*model.Domain{id, v}, mainTable(Field("V", "V")))
+	}
+	tab, id, v := e.D.QuoteIdent(TableMain), e.D.QuoteIdent("ID"), e.D.QuoteIdent("V")
+	insert := "INSERT INTO " + tab + " (" + id + ", " + v + ") VALUES (" + e.D.Placeholder(1) + ", " + e.D.Placeholder(2) + ")"
+	byID := "SELECT " + v + ", " + id + " FROM " + tab + " WHERE " + id + " = " + e.D.Placeholder(1)
+	all := "SELECT " + id + ", " + v + " FROM " + tab + " ORDER BY " + id
+
+	var want [][]string
+	// use inserts a row on each of the held connections and reads it back
+	// by its key and with all rows, always with the same texts.
+	use := func(phase string, row func(i int) (any, any)) {
+		e.T.Helper()
+		idDom, vDom := e.Domain(TableMain, "ID"), e.Domain(TableMain, "V")
+		held := make([]*sql.Conn, conns)
+		for i := range held {
+			c, err := e.DB.Conn(e.Ctx)
+			if err != nil {
+				e.T.Fatal(err)
+			}
+			defer c.Close()
+			held[i] = c
+		}
+		for i, c := range held {
+			k, x := row(i)
+			encK, err := e.D.Encode(idDom, k)
+			if err != nil {
+				e.T.Fatal(err)
+			}
+			encX, err := e.D.Encode(vDom, x)
+			if err != nil {
+				e.T.Fatal(err)
+			}
+			if _, err := c.ExecContext(e.Ctx, insert, encK, encX); err != nil {
+				e.T.Fatalf("%s, connection %d: insert: %v", phase, i, err)
+			}
+			want = append(want, []string{e.text(idDom, encK), e.text(vDom, encX)})
+			var rawV, rawID any
+			if err := c.QueryRowContext(e.Ctx, byID, encK).Scan(&rawV, &rawID); err != nil {
+				e.T.Fatalf("%s, connection %d: select by key: %v", phase, i, err)
+			}
+			if got := e.text(vDom, rawV); got != want[len(want)-1][1] {
+				e.T.Fatalf("%s, connection %d: select by key: %s", phase, i, got)
+			}
+			rows, err := c.QueryContext(e.Ctx, all)
+			if err != nil {
+				e.T.Fatalf("%s, connection %d: select all: %v", phase, i, err)
+			}
+			var got [][]string
+			for rows.Next() {
+				if err := rows.Scan(&rawID, &rawV); err != nil {
+					e.T.Fatalf("%s, connection %d: select all: %v", phase, i, err)
+				}
+				got = append(got, []string{e.text(idDom, rawID), e.text(vDom, rawV)})
+			}
+			if err := rows.Close(); err != nil {
+				e.T.Fatal(err)
+			}
+			if err := rows.Err(); err != nil {
+				e.T.Fatalf("%s, connection %d: select all: %v", phase, i, err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				e.T.Fatalf("%s, connection %d: select all:\ngot  %q\nwant %q", phase, i, got, want)
+			}
+		}
+	}
+
+	e.MustApply(s(Dom("ID", model.Int4, 0, 0), Dom("V", model.Int4, 0, 0)))
+	use("INT4", func(i int) (any, any) { return i + 1, 10 + i })
+
+	e.MustApply(s(Dom("ID", model.Int8, 0, 0), Dom("V", model.Int8, 0, 0)))
+	use("INT8", func(i int) (any, any) { return int64(1)<<40 + int64(i), int64(1)<<33 + int64(i) })
+
+	// The change fails on the values of the rows and is rolled back.
+	e.AssertViolation(e.Apply(s(Dom("ID", model.Int8, 0, 0), Dom("V", model.Dec, 5, 2))), rterr.ViolationCheck)
+	e.AssertCatalog()
+	use("after the failed change", func(i int) (any, any) { return int64(1)<<41 + int64(i), int64(1)<<34 + int64(i) })
+
+	// The converted values keep the texts of the numbers.
+	e.MustApply(s(Dom("ID", model.Int8, 0, 0), Dom("V", model.String, 0, 0)))
+	use("STRING", func(i int) (any, any) { return int64(1)<<42 + int64(i), "v" + strconv.Itoa(i) })
 }
