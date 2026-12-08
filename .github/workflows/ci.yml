@@ -4,8 +4,10 @@
 # The lint job checks gofmt formatting, runs staticcheck at a pinned version
 # (configured in staticcheck.conf) and searches the pushed commits for banned terms; the
 # list of terms comes from the repository secret RT_BANNED_TERMS and the
-# check is skipped without it (e.g. in forks). Tags are tested by the release
-# workflows.
+# check is skipped without it (e.g. in forks). Each lint check runs even when
+# an earlier one failed: a later push checks only its own range for banned
+# terms, so a skipped check would never cover the failed push. Tags are tested
+# by the release workflows.
 name: CI
 
 on:
@@ -73,11 +75,13 @@ jobs:
       # The pinned version is bumped deliberately; it may need a newer Go
       # than go.mod, which GOTOOLCHAIN=auto downloads.
       - name: Staticcheck
+        if: ${{ !cancelled() }}
         env:
           GOTOOLCHAIN: auto
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
       - name: Banned terms
+        if: ${{ !cancelled() }}
         env:
           BANNED_TERMS: ${{ secrets.RT_BANNED_TERMS }}
           EVENT_NAME: ${{ github.event_name }}

@@ -313,7 +313,8 @@ formatting, runs staticcheck and the check for banned terms described below.
   contains `text`, for unavoidable uses such as identifiers of other libraries. The script
   exits 1 on matches and 2 on errors. In CI the list comes from the repository secret
   `RT_BANNED_TERMS`, and only the pushed range (for pull requests base to head) is checked;
-  without the secret, as in forks, the step is skipped with a notice.
+  the step therefore runs even when gofmt or staticcheck failed, since a later push would not
+  check that range again. Without the secret, as in forks, the step is skipped with a notice.
 - **Hooks.** `scripts/pre-commit` checks the staged content for banned terms, runs `gofmt -l`
   on the staged Go files and the header test; `scripts/commit-msg` checks the message. They
   are examples and not installed automatically:
