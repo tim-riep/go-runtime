@@ -166,7 +166,9 @@ func (r *resolver) sourceOf(a source.Address) (source.Source, error) {
 }
 
 // parse reads an address with the hosts of the sources.
-func (r *resolver) parse(s string) (source.Address, error) { return source.Parse(s, r.k.SourceHosts()...) }
+func (r *resolver) parse(s string) (source.Address, error) {
+	return source.Parse(s, r.k.SourceHosts()...)
+}
 
 // installedBounds returns the constraints that installed packages state
 // on a package, except those that the resolution replaces.

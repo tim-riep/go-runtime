@@ -89,7 +89,9 @@ type Trace struct {
 }
 
 // Tracing reports whether the checks of the user are recorded at t.
-func (e *Effective) Tracing(t time.Time) bool { return e != nil && e.Trace != nil && t.Before(e.Trace.Until) }
+func (e *Effective) Tracing(t time.Time) bool {
+	return e != nil && e.Trace != nil && t.Before(e.Trace.Until)
+}
 
 // ObjectGrants are the grants on one authorization object; one matching
 // grant allows a check.

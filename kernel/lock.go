@@ -227,4 +227,3 @@ func (o Outdated) Newer() bool {
 	}
 	return false
 }
-

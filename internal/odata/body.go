@@ -109,7 +109,7 @@ func decodeEntity(t *EntityType, keys []string, vals map[string]json.RawMessage,
 		if nav := t.Navigation(name); nav != nil {
 			if kind != ChangeCreate || !nav.Collection || len(nav.Reverse) == 0 {
 				if kind == ChangeCreate {
-					return nil, notImplemented("deep inserts along "+name).At(target)
+					return nil, notImplemented("deep inserts along " + name).At(target)
 				}
 				return nil, Errorf(http.StatusBadRequest, CodeReadOnlyProperty, name).At(target)
 			}

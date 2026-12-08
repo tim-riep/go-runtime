@@ -77,7 +77,7 @@ func TestConstraints(t *testing.T) {
 func TestPartialVersions(t *testing.T) {
 	for _, c := range []struct {
 		constraint, version string
-		want              bool
+		want                bool
 	}{
 		{"^1.0", "1.9.3", true}, {"^1.0", "2.0.0", false}, {"^1", "1.0.0", true}, {"~1.2", "1.2.9", true}, {"~1.2", "1.3.0", false},
 		{"1.2", "1.2.7", true}, {"1.2", "1.3.0", false}, {"1", "1.99.0", true}, {"1", "2.0.0", false},
