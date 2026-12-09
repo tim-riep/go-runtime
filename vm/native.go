@@ -342,6 +342,9 @@ func (m *Machine) fromNativeDesc(p *Program, d *TypeDesc, rv reflect.Value) (Val
 		// comparisons and writes.
 		s := rv.String()
 		if !utf8.ValidString(s) {
+			if m.repairText {
+				return Str(strings.ToValidUTF8(s, "\uFFFD")), nil
+			}
 			return Value{}, m.fail("/RT/VALUE_ERROR", "a native method returned a text that is not valid UTF-8")
 		}
 		return Str(s), nil
@@ -578,9 +581,11 @@ func (m *Machine) construct(c *LinkedClass, args []any) (*Record, *thrown, error
 	return obj, nil, nil
 }
 
-// goArg converts a Go argument of an exception into a value of type t. A
-// text that is not valid UTF-8, also in an array or structure, raises
-// /RT/VALUE_ERROR instead, like the results of native methods.
+// goArg converts a Go argument of an exception into a value of type t.
+// The arguments of an exception often quote external data, such as the
+// name of a zip entry, so bytes that are not valid UTF-8, also in an
+// array or structure, are replaced by U+FFFD: the declared exception is
+// raised, and a text in the VM is still valid UTF-8.
 func (m *Machine) goArg(p *Program, t int, a any) (Value, *thrown, error) {
 	d := &p.Types[t]
 	if a == nil {
@@ -597,7 +602,7 @@ func (m *Machine) goArg(p *Program, t int, a any) (Value, *thrown, error) {
 		a = x
 	}
 	if s, ok := a.(string); ok && !utf8.ValidString(s) {
-		return Value{}, m.fail("/RT/VALUE_ERROR", "a native method passed a text that is not valid UTF-8"), nil
+		a = strings.ToValidUTF8(s, "\uFFFD")
 	}
 	switch x := a.(type) {
 	case int:
@@ -611,7 +616,7 @@ func (m *Machine) goArg(p *Program, t int, a any) (Value, *thrown, error) {
 		if err := m.image.compatible(nil, p, t, rv.Type()); err != nil {
 			return Value{}, nil, err
 		}
-		v, th := m.fromNative(p, t, rv)
+		v, th := m.repairedNative(p, t, rv)
 		if th != nil {
 			return Value{}, th, nil
 		}
@@ -619,6 +624,14 @@ func (m *Machine) goArg(p *Program, t int, a any) (Value, *thrown, error) {
 	}
 	v, err := m.fromGo(p, t, a)
 	return v, nil, err
+}
+
+// repairedNative is fromNative with repairText set.
+func (m *Machine) repairedNative(p *Program, t int, rv reflect.Value) (Value, *thrown) {
+	saved := m.repairText
+	m.repairText = true
+	defer func() { m.repairText = saved }()
+	return m.fromNative(p, t, rv)
 }
 
 // notAuthorized returns /RT/NOT_AUTHORIZED for a failed check, with the

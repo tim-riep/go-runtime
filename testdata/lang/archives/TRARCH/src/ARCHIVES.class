@@ -17,7 +17,7 @@ public class /TRARCH/ARCHIVES
     catch e: /TRBASE/ZIP_ENTRY_ENCRYPTED
       return "encrypted " + e.NAME
     catch e: /TRBASE/ZIP_NAME_INVALID
-      return "name " + e.TEXT
+      return "name " + e.NAME + ": " + e.TEXT
     catch e: /TRBASE/ARCHIVE_LIMIT_EXCEEDED
       return "limit " + e.LIMIT
     catch e: /TRBASE/ARCHIVE_CORRUPT

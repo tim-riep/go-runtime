@@ -1,0 +1,10 @@
+public class /TRTEST/ITEMS_FAILED extends /RT/EXCEPTION
+
+  public attribute ITEMS: /TRTEST/ITEMS
+
+  public constructor(text: STRING, items: /TRTEST/ITEMS)
+    super(text)
+    ITEMS = items
+  end
+
+end

@@ -47,6 +47,23 @@ public class /TRTEST/NATIVES
 
   public static method HEX_FAIL(hex: STRING) raises /TRTEST/FAILED executed by kernel
 
+  public static method HEX_ITEMS_FAIL(hex: STRING) raises /TRTEST/ITEMS_FAILED executed by kernel
+
+  # Catches the declared exceptions of HEX_FAIL and HEX_ITEMS_FAIL, whose
+  # texts are repaired, and returns their texts.
+  public static method HEX_FAIL_CAUGHT(hex: STRING) returns STRING
+    try
+      HEX_FAIL(hex)
+    catch e: /TRTEST/FAILED
+      try
+        HEX_ITEMS_FAIL(hex)
+      catch f: /TRTEST/ITEMS_FAILED
+        return "{e.TEXT}|{f.TEXT}|{f.ITEMS[2].NAME}"
+      end
+    end
+    return "-"
+  end
+
   # Catches the error of a native method that returns a text that is not
   # valid UTF-8.
   public static method HEX_CAUGHT(hex: STRING) returns STRING

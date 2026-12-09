@@ -859,12 +859,12 @@ end
   a class may mix them with methods that have a body.
 - An implementation raises the exceptions the method declares. Any other error, and a
   panic of the implementation, becomes `/RT/NATIVE_ERROR`; the kernel goes on.
-- A text a method executed by kernel returns, also in an optional, an array or a struct, or
-  passes to an exception it raises, that is not valid UTF-8 raises `/RT/VALUE_ERROR`, which
-  code can catch: `request.QUERY("q")` for `?q=%FF`, for example. Methods that decode bytes
-  themselves keep their own exceptions, such as `BODY_TEXT()`. The text of exceptions the
-  kernel raises is a diagnostic message; bytes that are not valid UTF-8 in it are shown as
-  U+FFFD.
+- A text a method executed by kernel returns, also in an optional, an array or a struct,
+  that is not valid UTF-8 raises `/RT/VALUE_ERROR`, which code can catch:
+  `request.QUERY("q")` for `?q=%FF`, for example. Methods that decode bytes themselves keep
+  their own exceptions, such as `BODY_TEXT()`. Texts passed to an exception, also one the
+  method declares, and the text of exceptions the kernel raises are diagnostic: bytes that
+  are not valid UTF-8 in them are shown as U+FFFD, and the exception keeps its class.
 - A class marked `executed by kernel` is a native class: its objects carry a value of the
   kernel that only its methods see, such as a compiled stylesheet. Native classes have no
   attributes, constants or constructor, are never `open` and extend nothing; their objects
@@ -1303,7 +1303,9 @@ var unpacked = /TRBASE/GZIP.DECOMPRESS(packed)
 - Names are normalized: a leading `./` and doubled `/` go, folders end with `/`. Absolute
   paths, drives, `..`, backslashes, control characters and empty segments raise
   `/TRBASE/ZIP_NAME_INVALID`. Names are written in UTF-8 with its flag; names without the
-  flag are read as UTF-8 when they are valid UTF-8, else as CP437.
+  flag are read as UTF-8 when they are valid UTF-8, else as CP437. Comments are read the
+  same way; a comment with the flag that is not valid UTF-8 gets U+FFFD for those bytes.
+  The text of an exception that quotes such a name gets U+FFFD as well.
 - Links are entries of kind `LINK`; `GET` gives the stored target, which is never
   followed. Encrypted entries are listed and raise `/TRBASE/ZIP_ENTRY_ENCRYPTED` on `GET`.
 - `SAVE` copies entries that did not change without unpacking them. Entries without a time

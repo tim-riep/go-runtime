@@ -28,6 +28,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -150,7 +151,11 @@ func openZip(c *native.Context, data []byte) (*zipArchive, error) {
 		if err != nil {
 			return nil, native.Raise(errNameInvalid, raw, err.Error())
 		}
-		e := &zipEntry{name: name, kind: ZipEntryKindFile, comment: f.Comment, encrypted: f.Flags&0x1 != 0, file: f}
+		// A comment is decoded like a name; with the UTF-8 flag but bytes
+		// that are not valid UTF-8 they are replaced by U+FFFD, since a
+		// comment is only shown, never used to find an entry.
+		comment := strings.ToValidUTF8(archive.DecodeName(f.Comment, f.Flags&0x800 != 0), "\uFFFD")
+		e := &zipEntry{name: name, kind: ZipEntryKindFile, comment: comment, encrypted: f.Flags&0x1 != 0, file: f}
 		switch {
 		case f.Mode()&fs.ModeSymlink != 0:
 			e.kind = ZipEntryKindLink

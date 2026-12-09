@@ -126,6 +126,30 @@ func TestArchives(t *testing.T) {
 		w.Close()
 		text(buf.Bytes(), "Grüße.txt", "text:cp437")
 
+		// Comments: in code page 437 without the flag, and with the flag
+		// but bytes that are not UTF-8, which become one U+FFFD; the archive
+		// is still listed.
+		patched := func(name, comment string, nonUTF8 bool) []byte {
+			var buf bytes.Buffer
+			w := zip.NewWriter(&buf)
+			f, err := w.CreateHeader(&zip.FileHeader{Name: name, Comment: comment, NonUTF8: nonUTF8, Method: zip.Store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.Write([]byte("x"))
+			w.Close()
+			return bytes.ReplaceAll(buf.Bytes(), []byte("QQQ"), []byte("\xff\xfe\xfd"))
+		}
+		if e := entries(patched("a.txt", "caf\x82", true)); e[0]["COMMENT"] != "café" {
+			t.Errorf("CP437 comment: %v", e)
+		}
+		if e := entries(patched("ü.txt", "üQQQ", false)); e[0]["NAME"] != "ü.txt" || e[0]["COMMENT"] != "ü\uFFFD" {
+			t.Errorf("comment with invalid UTF-8: %v", e)
+		}
+		// A name with the flag that is not UTF-8 raises the declared
+		// exception; its text has U+FFFD for the bytes.
+		text(patched("üQQQ.txt", "", false), "x", "name ü\uFFFD.txt: the entry name")
+
 		// Bad names in archives and when adding.
 		for _, name := range []string{"../x", "/x", `C:\x`, "a\x01b", "a/../../x"} {
 			text(forged(t, name, []byte("x"), 1), "x", "name ")

@@ -201,6 +201,11 @@ func init() {
 	register("HEX_FAIL", "(hex: STRING) raises /TRTEST/FAILED", func(c *native.Context, h string) error {
 		return native.Raise("/TRTEST/FAILED", unhex(h), 1)
 	})
+	register("HEX_ITEMS_FAIL", "(hex: STRING) raises /TRTEST/ITEMS_FAILED", func(c *native.Context, h string) error {
+		bad := item("")
+		bad.Name = unhex(h)
+		return native.Raise("/TRTEST/ITEMS_FAILED", unhex(h), []Item{item(""), bad})
+	})
 	Registry.Register(native.Method{Package: "TRTEST", Class: class, Method: "TICK", Static: true, Signature: "() returns TIMESTAMP",
 		Capabilities: []string{model.CapabilityClock}, Func: func(c *native.Context) (time.Time, error) { return c.Now(), nil }})
 }

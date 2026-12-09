@@ -129,12 +129,13 @@ func TestErrors(t *testing.T) {
 
 // TestInvalidUTF8 checks that a text in the VM is always valid UTF-8: a
 // native method that returns other bytes, in a STRING, an optional, a
-// structure, an array or the text of an exception it raises, fails with
-// a catchable /RT/VALUE_ERROR, and JSON arguments with invalid UTF-8 or a
-// lone surrogate escape are rejected.
+// structure or an array, fails with a catchable /RT/VALUE_ERROR; the
+// arguments of an exception it raises get U+FFFD for those bytes and the
+// exception keeps its declared class. JSON arguments with invalid UTF-8
+// or a lone surrogate escape are rejected.
 func TestInvalidUTF8(t *testing.T) {
 	_, m := load(t, Registry)
-	for _, method := range []string{"HEX_TEXT", "HEX_OPTIONAL", "HEX_ITEM", "HEX_ITEMS", "HEX_FAIL"} {
+	for _, method := range []string{"HEX_TEXT", "HEX_OPTIONAL", "HEX_ITEM", "HEX_ITEMS"} {
 		for _, h := range []string{`"ff"`, `"41c3"`, `"eda080"`} {
 			_, err := call(t, m, method, h)
 			var e *vm.Exception
@@ -149,6 +150,23 @@ func TestInvalidUTF8(t *testing.T) {
 		if got, err := call(t, m, method, `"c384"`); err != nil || got != want {
 			t.Errorf("%s(Ä): %s, %v", method, got, err)
 		}
+	}
+	for method, class := range map[string]string{"HEX_FAIL": "/TRTEST/FAILED", "HEX_ITEMS_FAIL": "/TRTEST/ITEMS_FAILED"} {
+		_, err := call(t, m, method, `"41ff42"`)
+		var e *vm.Exception
+		if !errors.As(err, &e) || e.Class != class || e.Text != "A\uFFFDB" {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+	if got, err := call(t, m, "HEX_FAIL_CAUGHT", `"41ff42"`); err != nil || got != "\"A\uFFFDB|A\uFFFDB|A\uFFFDB\"" {
+		t.Errorf("HEX_FAIL_CAUGHT: %s, %v", got, err)
+	}
+	if got, err := call(t, m, "HEX_FAIL_CAUGHT", `"41ff"`); err != nil || got != "\"A\uFFFD|A\uFFFD|A\uFFFD\"" {
+		t.Errorf("HEX_FAIL_CAUGHT: %s, %v", got, err)
+	}
+	// The repair is only for exceptions: results fail again afterwards.
+	if _, err := call(t, m, "HEX_TEXT", `"ff"`); err == nil || !strings.Contains(err.Error(), "not valid UTF-8") {
+		t.Errorf("HEX_TEXT after an exception: %v", err)
 	}
 	if got, err := call(t, m, "HEX_TEXT", `""`); err != nil || got != `""` {
 		t.Errorf("HEX_TEXT(empty): %s, %v", got, err)

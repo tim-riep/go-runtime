@@ -114,7 +114,8 @@ validation, repository, database, Go API, JSON and CLI and never converts one in
   ever replaced. The kernel never binds such a text in SQL: `=` matches nothing, `<>` every
   non-null value, `in` leaves it out, ordering is an error. Existing SQLite rows with such
   bytes are not migrated: they still read, keys and `=` do not reach them, and rewriting them
-  raises `/RT/CHECK_VIOLATION`.
+  raises `/RT/CHECK_VIOLATION`. Only diagnostic texts are repaired with U+FFFD: the texts
+  passed to an exception and the messages of the kernel, so the exception keeps its class.
 - Text columns compare in byte order on both databases: PostgreSQL columns have the
   collation `"C"`, as SQLite and Go compare. Comparisons, `order by`, indexes and
   authorization filters therefore give the same result everywhere. Kernel version 14

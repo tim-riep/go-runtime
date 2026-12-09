@@ -134,6 +134,10 @@ type Machine struct {
 	mem     int64
 	ctx     context.Context
 	steps   int
+	// repairText makes fromNative replace bytes that are not valid
+	// UTF-8 by U+FFFD instead of failing, for the diagnostic arguments
+	// of an exception raised by a native method.
+	repairText bool
 
 	defaultSession *session
 	// callers are the methods that run, for the caller of native methods.
