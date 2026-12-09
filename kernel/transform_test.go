@@ -179,6 +179,18 @@ func TestJSON(t *testing.T) {
 		if got := text(t, mustCall(t, k, "ACME", J, "INVALID", `"not json"`)); !strings.Contains(got, "no JSON") {
 			t.Errorf("INVALID of text = %s", got)
 		}
+		// A member that appears twice is rejected instead of keeping the
+		// last value: "x" must not quietly become null.
+		dup := strings.Replace(invoice, `"NOTE":""`, `"NOTE":"x","NOTE":null`, 1)
+		if got := text(t, mustCall(t, k, "ACME", J, "INVALID", strconvQuote(dup))); !strings.HasPrefix(got, "invalid:") || !strings.Contains(got, "NOTE appears twice") {
+			t.Errorf("INVALID of a duplicate = %s", got)
+		}
+		if _, err := call(k, kernel.ExecOptions{Tenant: "ACME"}, J, "FROM_JSON", strconvQuote(dup)); exceptionClass(err) != "/TRBASE/TRANSFORM_RESULT_INVALID" {
+			t.Errorf("FROM_JSON of a duplicate: %v", err)
+		}
+		if out, err := call(k, kernel.ExecOptions{Tenant: "ACME"}, "/TRDEMOFIN/INVOICE_RENDERER", "ROUNDTRIP", dup); err == nil || !strings.Contains(err.Error(), "NOTE appears twice") || strings.Contains(out, `"NOTE":null`) {
+			t.Errorf("ROUNDTRIP of a duplicate = %s, %v", out, err)
+		}
 	})
 }
 

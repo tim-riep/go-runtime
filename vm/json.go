@@ -20,6 +20,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strconv"
 
 	. "github.com/tim-riep/go-runtime/lang/bytecode"
@@ -273,13 +274,16 @@ func (m *Machine) decodeJSON(p *Program, t int, raw json.RawMessage) (Value, err
 		}
 		v = Int(int64(found))
 	case TStruct:
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &fields); err != nil {
+		names, fields, dup, err := jsonObject(raw)
+		if err != nil {
 			return Value{}, fmt.Errorf("expected an object for %s", d.Name)
+		}
+		if dup != nil {
+			return Value{}, fmt.Errorf("%s appears twice", *dup)
 		}
 		l := &p.Layouts[d.Layout]
 		r := m.newRecord(nil, p, l)
-		for name := range fields {
+		for _, name := range names {
 			if l.Field(name) < 0 {
 				return Value{}, fmt.Errorf("%s has no component %s", d.Name, name)
 			}
@@ -321,18 +325,15 @@ func (m *Machine) decodeJSON(p *Program, t int, raw json.RawMessage) (Value, err
 	case TMap:
 		mp := m.newMap(p, t)
 		if p.Types[d.Key].Kind == TString {
-			var obj map[string]json.RawMessage
-			if err := json.Unmarshal(raw, &obj); err != nil {
+			keys, obj, dup, err := jsonObject(raw)
+			if err != nil {
 				return Value{}, fmt.Errorf("expected an object")
 			}
+			if dup != nil {
+				return Value{}, fmt.Errorf("the key %q appears twice", *dup)
+			}
 			// Keep the order of the document.
-			dec := json.NewDecoder(bytes.NewReader(raw))
-			dec.Token()
-			for dec.More() {
-				kt, _ := dec.Token()
-				var ignore json.RawMessage
-				dec.Decode(&ignore)
-				k := kt.(string)
+			for _, k := range keys {
 				ev, err := m.decodeJSON(p, d.Elem, obj[k])
 				if err != nil {
 					return Value{}, fmt.Errorf("%s: %w", k, err)
@@ -344,10 +345,15 @@ func (m *Machine) decodeJSON(p *Program, t int, raw json.RawMessage) (Value, err
 			if err := json.Unmarshal(raw, &pairs); err != nil {
 				return Value{}, fmt.Errorf("expected a list of [key, value] pairs")
 			}
-			for _, pair := range pairs {
+			for i, pair := range pairs {
 				kv, err := m.decodeJSON(p, d.Key, pair[0])
 				if err != nil {
 					return Value{}, err
+				}
+				// Equal keys may be spelled differently, e.g. "1.0" and
+				// "1.00"; the map's own key identity decides.
+				if _, ok := mp.index[keyOf(&p.Types[d.Key], kv)]; ok {
+					return Value{}, fmt.Errorf("the key of pair %d appears twice", i+1)
 				}
 				ev, err := m.decodeJSON(p, d.Elem, pair[1])
 				if err != nil {
@@ -366,4 +372,45 @@ func (m *Machine) decodeJSON(p *Program, t int, raw json.RawMessage) (Value, err
 		}
 	}
 	return v, nil
+}
+
+// jsonObject reads a JSON object and keeps the order of its members. A
+// member name that appears twice is returned in dup instead of letting the
+// last value win; data after the object is an error.
+func jsonObject(raw json.RawMessage) (names []string, vals map[string]json.RawMessage, dup *string, err error) {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := d.Token()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if tok != json.Delim('{') {
+		return nil, nil, nil, fmt.Errorf("no object")
+	}
+	vals = map[string]json.RawMessage{}
+	for d.More() {
+		tok, err := d.Token()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		name, ok := tok.(string)
+		if !ok {
+			return nil, nil, nil, fmt.Errorf("no object")
+		}
+		var v json.RawMessage
+		if err := d.Decode(&v); err != nil {
+			return nil, nil, nil, err
+		}
+		if _, ok := vals[name]; ok {
+			return nil, nil, &name, nil
+		}
+		names = append(names, name)
+		vals[name] = v
+	}
+	if tok, err := d.Token(); err != nil || tok != json.Delim('}') {
+		return nil, nil, nil, fmt.Errorf("no object")
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, nil, nil, fmt.Errorf("data after the object")
+	}
+	return names, vals, nil, nil
 }

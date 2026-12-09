@@ -1214,6 +1214,8 @@ var company = transform request.BODY_TEXT() using /TRBASE/JSON into /TRDEMOFIN/C
   and `TIMESTAMP` are ISO 8601, `BYTES` base64 and enum constants their name.
 - JSON that does not fit the type of `into` raises `/TRBASE/TRANSFORM_RESULT_INVALID` with
   the path and the reason. There are no parameters, and the output is compact.
+- A member name or map key that appears twice is rejected, as in OData bodies, and raises
+  `/TRBASE/TRANSFORM_RESULT_INVALID` with the path.
 
 Only kernel packages define native transformations, with `"native": "json"` or
 `"native": "xlsx"` in the description file and no stylesheet. The kernel package registers
@@ -1614,4 +1616,5 @@ rt run TRDEMOORDER /TRDEMOORDER/ORDER_RATING RATE_ALL '[[{"ID":"A1","AMOUNT":"15
 `rt run` calls public static methods of installed packages for a tenant, whose parameters and result are built-in types,
 structs, enums or collections of them. JSON keeps `null` and `""` apart; `DEC` is
 written as string, `DATE` and `TIMESTAMP` in ISO 8601, `BYTES` in base64 and enum
-constants by name.
+constants by name. A member name or map key that appears twice in an argument is
+rejected; no value is dropped.
