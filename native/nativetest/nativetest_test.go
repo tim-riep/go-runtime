@@ -127,6 +127,36 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+// TestDateRange checks that a DATE or TIMESTAMP a native method returns
+// outside of the years 0001 to 9999 fails with /RT/VALUE_ERROR.
+func TestDateRange(t *testing.T) {
+	_, m := load(t, Registry)
+	for _, c := range []struct{ method, arg, want string }{
+		{"DATE_OF_DAYS", "-719162", `"0001-01-01"`},
+		{"DATE_OF_DAYS", "2932896", `"9999-12-31"`},
+		{"TIMESTAMP_OF_SECONDS", "-62135596800", `"0001-01-01T00:00:00Z"`},
+		{"TIMESTAMP_OF_SECONDS", "253402300799", `"9999-12-31T23:59:59Z"`},
+	} {
+		if got, err := call(t, m, c.method, c.arg); err != nil || got != c.want {
+			t.Errorf("%s(%s): %s, %v; want %s", c.method, c.arg, got, err, c.want)
+		}
+	}
+	for _, c := range []struct{ method, arg string }{
+		{"DATE_OF_DAYS", "-719163"},
+		{"DATE_OF_DAYS", "2932897"},
+		{"DATE_OF_DAYS", "9223372036854775807"},
+		{"TIMESTAMP_OF_SECONDS", "253402300800"},
+		{"TIMESTAMP_OF_SECONDS", "-62135596801"},
+		{"TIMESTAMP_OF_SECONDS", "4611686018427387904"},
+	} {
+		_, err := call(t, m, c.method, c.arg)
+		var e *vm.Exception
+		if !errors.As(err, &e) || e.Class != "/RT/VALUE_ERROR" || !strings.Contains(e.Text, "0001 to 9999") {
+			t.Errorf("%s(%s): %v", c.method, c.arg, err)
+		}
+	}
+}
+
 // TestInvalidUTF8 checks that a text in the VM is always valid UTF-8: a
 // native method that returns other bytes, in a STRING, an optional, a
 // structure or an array, fails with a catchable /RT/VALUE_ERROR; the

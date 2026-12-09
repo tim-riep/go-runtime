@@ -399,7 +399,9 @@ func (m *Machine) builtin(p *Program, id, recvT, resT int, vals []Value) (Value,
 	case types.StrSubstring:
 		r := []rune(recv.str())
 		start, n := args[0].int(), args[1].int()
-		if start < 1 || n < 0 || start-1+n > int64(len(r)) {
+		// No term of the check can overflow, also for huge arguments.
+		l := int64(len(r))
+		if start < 1 || n < 0 || start-1 > l || n > l-(start-1) {
 			return Value{}, m.fail("/RT/INDEX_ERROR", "SUBSTRING(%d, %d) is outside of a string of %d characters", start, n, len(r)), nil
 		}
 		return Str(string(r[start-1 : start-1+n])), nil, nil
@@ -428,7 +430,7 @@ func (m *Machine) builtin(p *Program, id, recvT, resT int, vals []Value) (Value,
 
 	case types.DateAddDays:
 		n, ok := addInt(recv.int(), args[0].int())
-		if !ok || !fitsInt4(n) {
+		if !ok || !dateInRange(n) {
 			return Value{}, m.fail("/RT/OVERFLOW", "the date is out of range"), nil
 		}
 		return Int(n), nil, nil

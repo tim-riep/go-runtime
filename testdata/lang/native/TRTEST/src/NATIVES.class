@@ -34,6 +34,13 @@ public class /TRTEST/NATIVES
 
   public static method TICK() returns TIMESTAMP executed by kernel
 
+  # Return the date of a number of days since 1970-01-01, in an optional,
+  # and the timestamp of a number of seconds since 1970-01-01T00:00:00Z,
+  # also outside of the years 0001 to 9999.
+  public static method DATE_OF_DAYS(days: INT8) returns DATE? executed by kernel
+
+  public static method TIMESTAMP_OF_SECONDS(seconds: INT8) returns TIMESTAMP executed by kernel
+
   # Return the bytes given in hexadecimal as a text, also when they are not
   # valid UTF-8: in a STRING, an optional, a structure, an array and the
   # text of an exception.

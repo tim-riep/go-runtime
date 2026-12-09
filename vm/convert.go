@@ -25,6 +25,7 @@ import (
 	. "github.com/tim-riep/go-runtime/lang/bytecode"
 	"github.com/tim-riep/go-runtime/lang/dec"
 	"github.com/tim-riep/go-runtime/lang/types"
+	"github.com/tim-riep/go-runtime/model"
 )
 
 func errUnknownBuiltin(id int) error { return fmt.Errorf("vm: unknown built-in method %d", id) }
@@ -35,6 +36,19 @@ func parseInt(s string) (int64, bool) {
 }
 
 const dateLayout = "2006-01-02"
+
+// The bounds of DATE values (days since 1970-01-01) that the VM accepts:
+// the years model.MinYear to model.MaxYear, which every supported database
+// stores. minDay is -719162 (0001-01-01), maxDay is 2932896 (9999-12-31).
+// TIMESTAMP values are checked with model.CheckYear before they are turned
+// into microseconds, since time.Time.UnixMicro overflows silently.
+var (
+	minDay = time.Date(model.MinYear, 1, 1, 0, 0, 0, 0, time.UTC).Unix() / 86400
+	maxDay = time.Date(model.MaxYear, 12, 31, 0, 0, 0, 0, time.UTC).Unix() / 86400
+)
+
+// dateInRange reports whether days lies within the years 0001 to 9999.
+func dateInRange(days int64) bool { return days >= minDay && days <= maxDay }
 
 // timestampLayout writes UTC with up to microseconds.
 const timestampLayout = "2006-01-02T15:04:05.999999Z07:00"
@@ -161,11 +175,17 @@ func (m *Machine) convert(prog *Program, from, to TypeKind, p, s, extra int, v V
 			if err != nil {
 				return bad("%q is not a date of the form YYYY-MM-DD", text)
 			}
+			if err := model.CheckYear(t); err != nil {
+				return bad("%q is not a supported date: %v", text, err)
+			}
 			return Int(t.Unix() / 86400), nil
 		case TTimestamp:
 			t, err := time.Parse(time.RFC3339Nano, text)
 			if err != nil {
 				return bad("%q is not a timestamp of the form YYYY-MM-DDThh:mm:ssZ", text)
+			}
+			if err := model.CheckYear(t.UTC()); err != nil {
+				return bad("%q is not a supported timestamp: %v", text, err)
 			}
 			return Int(t.UnixMicro()), nil
 		case TBool:

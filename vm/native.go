@@ -348,8 +348,17 @@ func (m *Machine) fromNativeDesc(p *Program, d *TypeDesc, rv reflect.Value) (Val
 			return Value{}, m.fail("/RT/VALUE_ERROR", "a native method returned a text that is not valid UTF-8")
 		}
 		return Str(s), nil
-	case TInt4, TInt8, TDate:
+	case TInt4, TInt8:
 		return Int(rv.Int()), nil
+	case TDate:
+		// Like invalid UTF-8 above, a value outside of what the VM can
+		// hold is a bad value from the native method, so it raises
+		// /RT/VALUE_ERROR rather than /RT/OVERFLOW.
+		n := rv.Int()
+		if !dateInRange(n) {
+			return Value{}, m.fail("/RT/VALUE_ERROR", "a native method returned a date outside of the years %04d to %04d", model.MinYear, model.MaxYear)
+		}
+		return Int(n), nil
 	case TDec:
 		x := rv.Interface().(dec.Dec)
 		if !dec.Fits(x, d.Precision, d.Scale) {
@@ -357,7 +366,12 @@ func (m *Machine) fromNativeDesc(p *Program, d *TypeDesc, rv reflect.Value) (Val
 		}
 		return DecValue(x), nil
 	case TTimestamp:
-		return Int(rv.Interface().(time.Time).UTC().UnixMicro()), nil
+		// The zero time.Time lies in the year 0001 and stays valid.
+		t := rv.Interface().(time.Time).UTC()
+		if model.CheckYear(t) != nil {
+			return Value{}, m.fail("/RT/VALUE_ERROR", "a native method returned a timestamp outside of the years %04d to %04d", model.MinYear, model.MaxYear)
+		}
+		return Int(t.UnixMicro()), nil
 	case TBool:
 		return Bool(rv.Bool()), nil
 	case TUUID:

@@ -247,6 +247,12 @@ func TestStringTable(t *testing.T) {
 		{name: "substring of non ASCII", members: fn("s: STRING", "STRING", "return s.SUBSTRING(2, 1)"), args: []string{`"äöü"`}, want: `"ö"`},
 		{name: "substring of the empty string", members: fn("s: STRING", "STRING", "return s.SUBSTRING(1, 0)"), args: []string{`""`}, want: `""`},
 		{name: "substring out of range", members: fn("s: STRING", "STRING", "return s.SUBSTRING(3, 2)"), args: []string{`"abc"`}, raise: "/RT/INDEX_ERROR"},
+		{name: "substring with huge bounds", members: fn("s: STRING, a: INT8, n: INT8", "STRING", "return s.SUBSTRING(a, n)"), args: []string{`"abc"`, maxInt8, maxInt8}, raise: "/RT/INDEX_ERROR"},
+		{name: "substring with a huge length", members: fn("s: STRING, a: INT8, n: INT8", "STRING", "return s.SUBSTRING(a, n)"), args: []string{`"abc"`, "1", maxInt8}, raise: "/RT/INDEX_ERROR"},
+		{name: "substring with a huge start", members: fn("s: STRING, a: INT8, n: INT8", "STRING", "return s.SUBSTRING(a, n)"), args: []string{`"abc"`, maxInt8, "0"}, raise: "/RT/INDEX_ERROR"},
+		{name: "substring starting two past the end", members: fn("s: STRING, a: INT8, n: INT8", "STRING", "return s.SUBSTRING(a, n)"), args: []string{`"abc"`, "5", "0"}, raise: "/RT/INDEX_ERROR"},
+		{name: "substring at the end", members: fn("s: STRING, a: INT8, n: INT8", "STRING", "return s.SUBSTRING(a, n)"), args: []string{`"abc"`, "4", "0"}, want: `""`},
+		{name: "substring of everything", members: fn("s: STRING, a: INT8, n: INT8", "STRING", "return s.SUBSTRING(a, n)"), args: []string{`"abc"`, "1", "3"}, want: `"abc"`},
 		{name: "index of the empty string", members: fn("s: STRING", "INT8?", `return s.INDEX_OF("")`), args: []string{`"abc"`}, want: "1"},
 		{name: "index of missing", members: fn("s: STRING", "INT8?", `return s.INDEX_OF("x")`), args: []string{`""`}, want: "null"},
 		{name: "split the empty string", members: fn("s: STRING", "array of STRING", `return s.SPLIT(",")`), args: []string{`""`}, want: `[""]`},
@@ -263,6 +269,50 @@ func TestStringTable(t *testing.T) {
 		{name: "map of optional strings", members: fn("m: map of STRING to STRING?", "map of STRING to STRING?", `m.SET("c", "")`+"\nreturn m"), args: []string{`{"a":null,"b":""}`}, want: `{"a":null,"b":"","c":""}`},
 		{name: "array of optional strings", members: fn("a: array of STRING?", "array of BOOL", "return a.MAP(function (s: STRING?) => s is null)"), args: []string{`[null,"",null]`}, want: "[true,false,true]"},
 	})
+}
+
+// maxInt8 is the largest INT8 value as a JSON number.
+const maxInt8 = "9223372036854775807"
+
+// TestDateRangeTable keeps DATE and TIMESTAMP values within the years 0001
+// to 9999.
+func TestDateRangeTable(t *testing.T) {
+	addDays := fn("d: DATE, n: INT8", "DATE", "return d.ADD_DAYS(n)")
+	toDate := fn("s: STRING", "DATE", "return s as DATE")
+	toTS := fn("s: STRING", "TIMESTAMP", "return s as TIMESTAMP")
+	roundTrip := fn("d: DATE", "array of STRING", "var ts = d as TIMESTAMP\nreturn [\"{ts}\", \"{ts as DATE}\"]")
+	runRows(t, []row{
+		{name: "add days past 9999", members: addDays, args: []string{`"9999-12-31"`, "1"}, raise: "/RT/OVERFLOW", text: "out of range"},
+		{name: "add days before 0001", members: addDays, args: []string{`"0001-01-01"`, "-1"}, raise: "/RT/OVERFLOW", text: "out of range"},
+		{name: "add many days", members: addDays, args: []string{`"2026-01-01"`, "200000000"}, raise: "/RT/OVERFLOW", text: "out of range"},
+		{name: "add the largest INT8 of days", members: addDays, args: []string{`"2026-01-01"`, maxInt8}, raise: "/RT/OVERFLOW", text: "out of range"},
+		{name: "add days up to 9999-12-31", members: addDays, args: []string{`"9999-12-30"`, "1"}, want: `"9999-12-31"`},
+		{name: "add days down to 0001-01-01", members: addDays, args: []string{`"0001-01-02"`, "-1"}, want: `"0001-01-01"`},
+		{name: "add the whole range of days", members: addDays, args: []string{`"0001-01-01"`, "3652058"}, want: `"9999-12-31"`},
+		{name: "days of the whole range", members: fn("a: DATE, b: DATE", "INT8", "return a.DAYS_UNTIL(b)"), args: []string{`"0001-01-01"`, `"9999-12-31"`}, want: "3652058"},
+		{name: "date in the year 0", members: toDate, args: []string{`"0000-01-01"`}, raise: "/RT/CONVERSION_ERROR", text: "0001 to 9999"},
+		{name: "date in the year 10000", members: toDate, args: []string{`"10000-01-01"`}, raise: "/RT/CONVERSION_ERROR", text: "is not a date"},
+		{name: "first date", members: toDate, args: []string{`"0001-01-01"`}, want: `"0001-01-01"`},
+		{name: "timestamp in the year 0", members: toTS, args: []string{`"0000-01-01T00:00:00Z"`}, raise: "/RT/CONVERSION_ERROR", text: "0001 to 9999"},
+		{name: "timestamp in the year 10000 in UTC", members: toTS, args: []string{`"9999-12-31T23:00:00-05:00"`}, raise: "/RT/CONVERSION_ERROR", text: "0001 to 9999"},
+		{name: "timestamp in the year 0 in UTC", members: toTS, args: []string{`"0001-01-01T00:00:00+01:00"`}, raise: "/RT/CONVERSION_ERROR", text: "0001 to 9999"},
+		{name: "last timestamp", members: toTS, args: []string{`"9999-12-31T23:59:59.999999Z"`}, want: `"9999-12-31T23:59:59.999999Z"`},
+		{name: "first timestamp", members: toTS, args: []string{`"0001-01-01T00:00:00Z"`}, want: `"0001-01-01T00:00:00Z"`},
+		{name: "first date as timestamp and back", members: roundTrip, args: []string{`"0001-01-01"`}, want: `["0001-01-01T00:00:00Z","0001-01-01"]`},
+		{name: "last date as timestamp and back", members: roundTrip, args: []string{`"9999-12-31"`}, want: `["9999-12-31T00:00:00Z","9999-12-31"]`},
+		{name: "last timestamp as date", members: fn("s: STRING", "DATE", "return s as TIMESTAMP as DATE"), args: []string{`"9999-12-31T23:59:59.999999Z"`}, want: `"9999-12-31"`},
+	})
+	// JSON input outside of the range is an error of the call, not an exception.
+	for _, c := range []struct{ params, arg string }{
+		{"d: DATE", `"0000-01-01"`},
+		{"t: TIMESTAMP", `"9999-12-31T23:00:00-05:00"`},
+	} {
+		_, err := call(t, map[string]string{"src/C.class": "public class /TRV/C\n" + fn(c.params, "BOOL", "return true") + "\nend\n"}, "/TRV/C", "RUN", c.arg)
+		var e *vm.Exception
+		if err == nil || errors.As(err, &e) || !strings.Contains(err.Error(), "0001 to 9999") {
+			t.Errorf("input %s: %v", c.arg, err)
+		}
+	}
 }
 
 // TestNullAndEmptyEcho passes null and "" through a struct in both

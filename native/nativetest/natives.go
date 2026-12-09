@@ -179,6 +179,12 @@ func init() {
 		}
 		return int64(len(data)), nil
 	})
+	register("DATE_OF_DAYS", "(days: INT8) returns DATE?", func(c *native.Context, days int64) (model.Optional[native.Date], error) {
+		return model.Some(native.Date(days)), nil
+	})
+	register("TIMESTAMP_OF_SECONDS", "(seconds: INT8) returns TIMESTAMP", func(c *native.Context, seconds int64) (time.Time, error) {
+		return time.Unix(seconds, 0), nil
+	})
 	unhex := func(s string) string {
 		b, _ := hex.DecodeString(s)
 		return string(b)

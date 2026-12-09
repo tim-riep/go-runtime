@@ -74,7 +74,7 @@ and `any` are keywords only there and remain usable as names. `extension point` 
 | `STRING`                   | text of any length                                             |
 | `INT4`, `INT8`             | integers of 32 and 64 bits                                     |
 | `DEC(p,s)`                 | exact decimals with up to 38 digits, s of them after the point |
-| `DATE`, `TIMESTAMP`        | calendar dates; points in time in UTC with microseconds        |
+| `DATE`, `TIMESTAMP`        | calendar dates; points in time in UTC with microseconds; years 0001 to 9999 |
 | `BOOL`                     | `true` and `false`                                             |
 | `UUID`, `BYTES`            | UUIDs; binary data                                             |
 | `T?`                       | `T` or `null`; a type without `?` is never null                |
@@ -130,9 +130,12 @@ stored and raise `/RT/OVERFLOW`.
 Everything else is explicit with `as`: between number types, from and to `STRING`,
 between `DATE` and `TIMESTAMP`, from `UUID` to `STRING` and back, and between `STRING`
 and `BYTES` in UTF-8. Invalid text and bytes that are no UTF-8 raise
-`/RT/CONVERSION_ERROR`. A `STRING` value is always valid UTF-8: arguments of `rt run` and
-other JSON inputs of code that are not valid UTF-8 or hold a lone surrogate escape such as
-`"\ud800"` are rejected before the code runs.
+`/RT/CONVERSION_ERROR`. So does a text that gives a `DATE` or `TIMESTAMP` outside of the
+years 0001 to 9999, in UTC for timestamps, such as `"0000-01-01"` or
+`"9999-12-31T23:00:00-05:00"`; JSON and XML input of these types is checked the same way.
+A `STRING` value is always valid UTF-8: arguments of `rt run` and other JSON inputs of code
+that are not valid UTF-8 or hold a lone surrogate escape such as `"\ud800"` are rejected
+before the code runs.
 
 `DEC` arithmetic is exact. `+` and `-` keep the larger scale, `*` adds the scales, `/`
 has the scale of the larger operand scale but at least 6. A smaller scale needs `as`,
@@ -222,6 +225,8 @@ Built-in methods:
 - Strings: `LENGTH`, `UPPER`, `LOWER`, `TRIM`, `CONTAINS`, `STARTS_WITH`, `ENDS_WITH`,
   `INDEX_OF`, `SUBSTRING`, `REPLACE`, `SPLIT`.
 - Dates: `ADD_DAYS`, `DAYS_UNTIL`, `YEAR`, `MONTH`, `DAY`; timestamps: `DATE`.
+  `ADD_DAYS` raises `/RT/OVERFLOW` "the date is out of range" for a result before
+  0001-01-01 or after 9999-12-31.
 - Enums: `VALUE`, `NAME` and the static `PARSE`.
 
 Methods that change their array or map (`APPEND`, `INSERT`, `REMOVE`, `CLEAR`, `SET`)
@@ -865,6 +870,8 @@ end
   their own exceptions, such as `BODY_TEXT()`. Texts passed to an exception, also one the
   method declares, and the text of exceptions the kernel raises are diagnostic: bytes that
   are not valid UTF-8 in them are shown as U+FFFD, and the exception keeps its class.
+- A `DATE` or `TIMESTAMP` a method executed by kernel returns, also in an optional, an array
+  or a struct, outside the years 0001 to 9999 (in UTC) raises `/RT/VALUE_ERROR`.
 - A class marked `executed by kernel` is a native class: its objects carry a value of the
   kernel that only its methods see, such as a compiled stylesheet. Native classes have no
   attributes, constants or constructor, are never `open` and extend nothing; their objects
