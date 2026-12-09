@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tim-riep/go-runtime/authorization"
 	"github.com/tim-riep/go-runtime/dialect"
@@ -122,12 +123,23 @@ func (sb *sqlBuilder) compared(column string, v any) (string, error) {
 	}
 	enc, err := sb.d.Encode(d, v)
 	if err != nil {
+		if invalidText(d, v) {
+			return "", fmt.Errorf("kernel: %s.%s: a text that is not valid UTF-8 cannot be compared", sb.table.Name, column)
+		}
 		if _, nul := nulPrefix(d, v); nul {
 			return "", fmt.Errorf("kernel: %s.%s: a text with U+0000 cannot be compared", sb.table.Name, column)
 		}
 		enc = v
 	}
 	return sb.bind(enc), nil
+}
+
+// invalidText reports whether v is a text that is not valid UTF-8 compared
+// with a CHAR or STRING column. No stored text is such, since Canonical
+// rejects it, and it is never bound: PostgreSQL rejects it with an error.
+func invalidText(d *model.Domain, v any) bool {
+	s, ok := v.(string)
+	return ok && d.Type.IsString() && !utf8.ValidString(s)
 }
 
 // nulPrefix reports whether v is a text with the character U+0000 compared
@@ -174,7 +186,20 @@ func pow10(n int) *big.Int {
 // row, <> for every non-null value, and with P the text before the first
 // U+0000, < and <= become <= P, > and >= become > P. This is exact in byte
 // order, which every supported database uses for text.
+//
+// A text that is not valid UTF-8 follows the same rule for = and <>; other
+// operators return it unchanged with fitBound, and comparison rejects
+// them, so that it is never bound.
 func fitComparison(d *model.Domain, op string, v any) (string, any, verdict) {
+	if invalidText(d, v) {
+		switch op {
+		case "=":
+			return op, v, fitNever
+		case "<>":
+			return op, v, fitAlways
+		}
+		return op, v, fitBound
+	}
 	if p, ok := nulPrefix(d, v); ok {
 		switch op {
 		case "=":
@@ -276,7 +301,9 @@ func fitComparison(d *model.Domain, op string, v any) (string, any, verdict) {
 // compared by its value (see fitComparison): a comparison that holds for
 // no row is "col <> col", one that holds for every non-null value is
 // "col = col". A text with U+0000 follows the rule of fitComparison and is
-// never bound. Other values the column cannot hold are bound unchanged.
+// never bound, and so is a text that is not valid UTF-8: compared with an
+// ordering operator, it is an error. Other values the column cannot hold
+// are bound unchanged.
 func (sb *sqlBuilder) comparison(column, op string, v any) (string, error) {
 	d, err := sb.domain(column)
 	if err != nil {
@@ -292,6 +319,9 @@ func (sb *sqlBuilder) comparison(column, op string, v any) (string, error) {
 		return col + " <> " + col, nil
 	case fitAlways:
 		return col + " = " + col, nil
+	}
+	if invalidText(d, v) {
+		return "", fmt.Errorf("kernel: %s.%s: a text that is not valid UTF-8 cannot be compared", sb.table.Name, column)
 	}
 	enc, err := sb.d.Encode(d, fv)
 	if err != nil {

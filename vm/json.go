@@ -24,6 +24,7 @@ import (
 
 	. "github.com/tim-riep/go-runtime/lang/bytecode"
 	"github.com/tim-riep/go-runtime/lang/dec"
+	"github.com/tim-riep/go-runtime/model"
 )
 
 // CallJSON calls a public static method with arguments in JSON and
@@ -178,8 +179,19 @@ func (m *Machine) FromJSON(p *Program, t int, raw json.RawMessage) (_ Value, err
 }
 
 // fromJSON is FromJSON for callers inside the VM: a limit error panics, so
-// that exec ends the execution and package code cannot catch it.
+// that exec ends the execution and package code cannot catch it. Input
+// that is not valid UTF-8 or holds a lone surrogate escape is rejected as
+// a whole, since encoding/json would replace either with U+FFFD: a text in
+// the VM is always valid UTF-8 and the one that was given.
 func (m *Machine) fromJSON(p *Program, t int, raw json.RawMessage) (Value, error) {
+	if err := model.CheckJSONText(raw); err != nil {
+		return Value{}, err
+	}
+	return m.decodeJSON(p, t, raw)
+}
+
+// decodeJSON decodes a value of fromJSON whose text was checked.
+func (m *Machine) decodeJSON(p *Program, t int, raw json.RawMessage) (Value, error) {
 	d := &p.Types[t]
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		if !d.Optional {
@@ -280,7 +292,7 @@ func (m *Machine) fromJSON(p *Program, t int, raw json.RawMessage) (Value, error
 				}
 				continue
 			}
-			fv, err := m.fromJSON(p, f.Type, fr)
+			fv, err := m.decodeJSON(p, f.Type, fr)
 			if err != nil {
 				return Value{}, fmt.Errorf("%s: %w", f.Name, err)
 			}
@@ -297,7 +309,7 @@ func (m *Machine) fromJSON(p *Program, t int, raw json.RawMessage) (Value, error
 		}
 		a := m.newArray(p, t)
 		for i, it := range items {
-			ev, err := m.fromJSON(p, d.Elem, it)
+			ev, err := m.decodeJSON(p, d.Elem, it)
 			if err != nil {
 				return Value{}, fmt.Errorf("element %d: %w", i+1, err)
 			}
@@ -321,7 +333,7 @@ func (m *Machine) fromJSON(p *Program, t int, raw json.RawMessage) (Value, error
 				var ignore json.RawMessage
 				dec.Decode(&ignore)
 				k := kt.(string)
-				ev, err := m.fromJSON(p, d.Elem, obj[k])
+				ev, err := m.decodeJSON(p, d.Elem, obj[k])
 				if err != nil {
 					return Value{}, fmt.Errorf("%s: %w", k, err)
 				}
@@ -333,11 +345,11 @@ func (m *Machine) fromJSON(p *Program, t int, raw json.RawMessage) (Value, error
 				return Value{}, fmt.Errorf("expected a list of [key, value] pairs")
 			}
 			for _, pair := range pairs {
-				kv, err := m.fromJSON(p, d.Key, pair[0])
+				kv, err := m.decodeJSON(p, d.Key, pair[0])
 				if err != nil {
 					return Value{}, err
 				}
-				ev, err := m.fromJSON(p, d.Elem, pair[1])
+				ev, err := m.decodeJSON(p, d.Elem, pair[1])
 				if err != nil {
 					return Value{}, err
 				}

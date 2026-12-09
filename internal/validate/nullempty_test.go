@@ -118,3 +118,18 @@ func TestDefaultWithNul(t *testing.T) {
 	tableOf(e.fin, "/TRDEMOFIN/COUNTRIES").Fields[2].DefaultJSON = json.RawMessage(`"E\u0000"`)
 	expect(t, e.schema(t), rterr.CodeDefault, "U+0000")
 }
+
+func TestDefaultWithInvalidUTF8(t *testing.T) {
+	for _, raw := range []string{"\"E\xff\"", `"\ud800"`, `"E\udc00"`} {
+		e := load(t)
+		tableOf(e.fin, "/TRDEMOFIN/COUNTRIES").Fields[2].DefaultJSON = json.RawMessage(raw)
+		expect(t, e.schema(t), rterr.CodeDefault, "invalid default")
+	}
+}
+
+func TestFixedValueWithInvalidUTF8(t *testing.T) {
+	e := load(t)
+	d := domainOf(e.fin, "/TRDEMOFIN/COMPANY_STATUS")
+	d.Values = append(d.Values, model.FixedValue{Value: "\xff"})
+	expect(t, e.schema(t), rterr.CodeFixedValue, "invalid fixed value")
+}

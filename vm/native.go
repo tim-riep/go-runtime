@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tim-riep/go-runtime/authorization"
 	. "github.com/tim-riep/go-runtime/lang/bytecode"
@@ -335,7 +336,15 @@ func (m *Machine) fromNative(p *Program, t int, rv reflect.Value) (Value, *throw
 func (m *Machine) fromNativeDesc(p *Program, d *TypeDesc, rv reflect.Value) (Value, *thrown) {
 	switch d.Kind {
 	case TString:
-		return Str(rv.String()), nil
+		// A text in the VM is always valid UTF-8, so a native method that
+		// returns other bytes, such as a query parameter decoded from
+		// %FF, raises a catchable error instead of passing them on to
+		// comparisons and writes.
+		s := rv.String()
+		if !utf8.ValidString(s) {
+			return Value{}, m.fail("/RT/VALUE_ERROR", "a native method returned a text that is not valid UTF-8")
+		}
+		return Str(s), nil
 	case TInt4, TInt8, TDate:
 		return Int(rv.Int()), nil
 	case TDec:
@@ -554,7 +563,10 @@ func (m *Machine) construct(c *LinkedClass, args []any) (*Record, *thrown, error
 	p := ctor.Prog.P
 	vals := make([]Value, len(args))
 	for i, a := range args {
-		v, err := m.goArg(p, ctor.Def.ParamTypes[i], a)
+		v, th, err := m.goArg(p, ctor.Def.ParamTypes[i], a)
+		if th != nil {
+			return nil, th, nil
+		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("vm: argument %d of %s: %w", i+1, c.Name, err)
 		}
@@ -566,14 +578,16 @@ func (m *Machine) construct(c *LinkedClass, args []any) (*Record, *thrown, error
 	return obj, nil, nil
 }
 
-// goArg converts a Go argument of an exception into a value of type t.
-func (m *Machine) goArg(p *Program, t int, a any) (Value, error) {
+// goArg converts a Go argument of an exception into a value of type t. A
+// text that is not valid UTF-8, also in an array or structure, raises
+// /RT/VALUE_ERROR instead, like the results of native methods.
+func (m *Machine) goArg(p *Program, t int, a any) (Value, *thrown, error) {
 	d := &p.Types[t]
 	if a == nil {
 		if !d.Optional {
-			return Value{}, errors.New("nil for a value that is not optional")
+			return Value{}, nil, errors.New("nil for a value that is not optional")
 		}
-		return Null, nil
+		return Null, nil, nil
 	}
 	if o, ok := a.(optional); ok {
 		x, valid := o.AnyValue()
@@ -581,6 +595,9 @@ func (m *Machine) goArg(p *Program, t int, a any) (Value, error) {
 			return m.goArg(p, t, nil)
 		}
 		a = x
+	}
+	if s, ok := a.(string); ok && !utf8.ValidString(s) {
+		return Value{}, m.fail("/RT/VALUE_ERROR", "a native method passed a text that is not valid UTF-8"), nil
 	}
 	switch x := a.(type) {
 	case int:
@@ -592,15 +609,16 @@ func (m *Machine) goArg(p *Program, t int, a any) (Value, error) {
 	// results of native methods.
 	if rv := reflect.ValueOf(a); (rv.Kind() == reflect.Slice && rv.Type() != reflect.TypeFor[[]byte]()) || (rv.Kind() == reflect.Struct && rv.Type() != typTimestamp) {
 		if err := m.image.compatible(nil, p, t, rv.Type()); err != nil {
-			return Value{}, err
+			return Value{}, nil, err
 		}
 		v, th := m.fromNative(p, t, rv)
 		if th != nil {
-			return Value{}, m.exception(th)
+			return Value{}, th, nil
 		}
-		return v, nil
+		return v, nil, nil
 	}
-	return m.fromGo(p, t, a)
+	v, err := m.fromGo(p, t, a)
+	return v, nil, err
 }
 
 // notAuthorized returns /RT/NOT_AUTHORIZED for a failed check, with the

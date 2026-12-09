@@ -121,6 +121,9 @@ language given; English is mandatory. Lengths in characters: `short` 10, `medium
 
 CHAR and STRING values cannot contain the character U+0000; defaults and fixed values with it
 are invalid.
+CHAR and STRING values must be valid UTF-8: defaults, fixed values, role entries and object
+content with bytes that are not, or with a lone surrogate escape such as `"\ud800"`, are
+invalid. Valid escapes and surrogate pairs are accepted.
 
 On SQLite, the only key column of a table whose type is stored as INTEGER (INT4, INT8,
 DEC(p,s), BOOL) is declared `INT` instead. Only the exact type name `INTEGER` makes such a

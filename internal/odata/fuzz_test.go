@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tim-riep/go-runtime/internal/odata"
 	"github.com/tim-riep/go-runtime/model"
@@ -104,7 +105,7 @@ func FuzzParseFilter(f *testing.F) {
 		"DONE_AT eq 2026-01-01T00:00Z", "AMOUNT eq 1e3", "((((", "NOT", "not", "NAME eq 'Grüße'", "NAME eq '\xc3",
 		"DUE_ON eq 2026-13-45", "NAME eq NAME", "NAME eq NOTE", "DATA eq null", "Parts eq 1", "$it eq 1", "A.B eq 1",
 		"PRIORITY eq -1", "AMOUNT eq -0.5", "ITEM_ID eq 'I1' and", "%!d", "contains(NAME, NAME)", "1 eq PRIORITY",
-		"NAME eq 'a\x00b'",
+		"NAME eq 'a\x00b'", "NAME eq 'a\xffb'", "contains(NAME,'\xed\xa0\x80')", "NAME\xff eq 'a'",
 	} {
 		f.Add(s)
 	}
@@ -123,6 +124,10 @@ func FuzzParseFilter(f *testing.F) {
 			}
 			if x == nil {
 				t.Fatalf("%q: no expression and no error", s)
+			}
+			// Text values are always valid UTF-8.
+			if !utf8.ValidString(s) {
+				t.Fatalf("%q is not valid UTF-8 and was accepted", s)
 			}
 			for _, row := range data[et] {
 				if _, e := odata.Matches(x, row); e != nil {
@@ -144,6 +149,7 @@ func FuzzParseQuery(f *testing.F) {
 		"$expand=Parts(", "$expand=Parts()", "$expand=Parts($select=NAME;)", "$expand=*", "$select=*,NAME", "$select=Parts",
 		"$top=", "$count=TRUE", "$skiptoken=10", "$top=1&$top=2", "tenant=ACME&lang=de", "$orderby=NAME%20up",
 		"$orderby=NAME%20asc%20desc", "$select=NAME,,NOTE", "%zz", "$skip=99999999999999999999", "$filter=%25!d",
+		"$filter=NAME%20eq%20%27%FF%27", "$orderby=%FF", "$search=%C3", "$skiptoken=%FF", "tenant=%FF",
 	} {
 		f.Add(s)
 	}
@@ -161,6 +167,19 @@ func FuzzParseQuery(f *testing.F) {
 			}
 			checkError(t, e, inputs...)
 			return
+		}
+		for k, vs := range values {
+			if !strings.HasPrefix(k, "$") {
+				continue
+			}
+			if !utf8.ValidString(k) {
+				t.Fatalf("option %q is not valid UTF-8 and was accepted", k)
+			}
+			for _, v := range vs {
+				if !utf8.ValidString(v) {
+					t.Fatalf("%s=%q is not valid UTF-8 and was accepted", k, v)
+				}
+			}
 		}
 		if q.Top < -1 || q.Skip < 0 || q.SkipToken < 0 {
 			t.Fatalf("numbers %+v", q)
@@ -223,6 +242,7 @@ func FuzzParsePath(f *testing.F) {
 		"ExchangeRates(FROM_CURRENCY='EUR',TO_CURRENCY='USD',VALID_FROM=2026-01-01,X=1)",
 		"Companies('C1')/Country", "Companies('C1')/Country('DE')", "Companies('C1')/Contacts", "Companies/$count",
 		"Companies('C1')/TRDEMOFIN.BLOCK", "Items('%25!d')", "Items()", "Items('I1')/Parts()",
+		"Items('a%FFb')", "It%FFems", "Items(ITEM_ID='%C3')", "Items('%C3%84')",
 	} {
 		f.Add(s)
 	}
@@ -238,6 +258,11 @@ func FuzzParsePath(f *testing.F) {
 			if e != nil {
 				checkError(t, e, inputs...)
 				continue
+			}
+			for _, in := range inputs {
+				if !utf8.ValidString(in) {
+					t.Fatalf("%q: segment %q is not valid UTF-8 and was accepted", escaped, in)
+				}
 			}
 			if p.Import != nil {
 				continue
@@ -256,6 +281,22 @@ func FuzzParsePath(f *testing.F) {
 	})
 }
 
+// checkTexts checks that every text of an entity body and its children is
+// valid UTF-8.
+func checkTexts(t *testing.T, b *odata.EntityBody) {
+	t.Helper()
+	for name, v := range b.Fields {
+		if s, ok := v.(string); ok && !utf8.ValidString(s) {
+			t.Fatalf("%s: %q is not valid UTF-8", name, s)
+		}
+	}
+	for _, c := range b.Children {
+		for _, child := range c.Entities {
+			checkTexts(t, child)
+		}
+	}
+}
+
 func FuzzDecodeEntity(f *testing.F) {
 	for _, s := range []string{
 		`{"ITEM_ID":"I5","NAME":"Delta","REGION":"NORTH","AMOUNT":"1.5","Parts":[{"NAME":"Bolt","COUNT":3},{"NAME":"Nut"}]}`,
@@ -269,6 +310,7 @@ func FuzzDecodeEntity(f *testing.F) {
 		`{"AMOUNT":1e400}`, `{"QUANTITY":12345678901234567890}`, `{"PRIORITY":"1.5"}`, `{"DUE_ON":"2026-02-30"}`,
 		`{"DONE_AT":"2026-01-01T00:00:00+01:00"}`, `{"REFERENCE":"1B4E28BA-2FA1-11D2-883F-0016D3CCA427"}`, `{"DATA":"AQI="}`,
 		`{"ACTIVE":"true"}`, `{"Regions@odata.bind":"Regions('N')"}`, `{"@odata.etag":"W/\"x\""}`, `{"NOTE":"a","NOTE":"b"}`,
+		"{\"NOTE\":\"a\xffb\"}", `{"NOTE":"\ud800"}`, `{"NOTE":"\ud83d\ude00"}`, `{"Parts":[{"NAME":"\udc00"}]}`,
 		`[]`, `"x"`, `{"NOTE":`, `{`, ``, `null`, `{} {}`, `{"NOTE" : null }`, `{"COUNT":-2147483649}`,
 	} {
 		f.Add([]byte(s), uint8(0))
@@ -288,6 +330,12 @@ func FuzzDecodeEntity(f *testing.F) {
 			if len(b.Fields) != len(b.Order) {
 				t.Fatalf("fields %v, order %v", b.Fields, b.Order)
 			}
+			// Nothing is replaced: the body is valid UTF-8, and so is every
+			// text decoded from it.
+			if !utf8.Valid(body) {
+				t.Fatalf("%q is not valid UTF-8 and was accepted", body)
+			}
+			checkTexts(t, b)
 			for _, name := range b.Order {
 				if _, ok := b.Fields[name]; !ok {
 					t.Fatalf("order names %s, which has no value", name)

@@ -127,6 +127,50 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+// TestInvalidUTF8 checks that a text in the VM is always valid UTF-8: a
+// native method that returns other bytes, in a STRING, an optional, a
+// structure, an array or the text of an exception it raises, fails with
+// a catchable /RT/VALUE_ERROR, and JSON arguments with invalid UTF-8 or a
+// lone surrogate escape are rejected.
+func TestInvalidUTF8(t *testing.T) {
+	_, m := load(t, Registry)
+	for _, method := range []string{"HEX_TEXT", "HEX_OPTIONAL", "HEX_ITEM", "HEX_ITEMS", "HEX_FAIL"} {
+		for _, h := range []string{`"ff"`, `"41c3"`, `"eda080"`} {
+			_, err := call(t, m, method, h)
+			var e *vm.Exception
+			if !errors.As(err, &e) || e.Class != "/RT/VALUE_ERROR" || !strings.Contains(e.Text, "not valid UTF-8") {
+				t.Errorf("%s(%s): %v", method, h, err)
+			}
+		}
+	}
+	for method, want := range map[string]string{
+		"HEX_TEXT": `"Ä"`, "HEX_OPTIONAL": `"Ä"`, "HEX_CAUGHT": `"Ä"`,
+	} {
+		if got, err := call(t, m, method, `"c384"`); err != nil || got != want {
+			t.Errorf("%s(Ä): %s, %v", method, got, err)
+		}
+	}
+	if got, err := call(t, m, "HEX_TEXT", `""`); err != nil || got != `""` {
+		t.Errorf("HEX_TEXT(empty): %s, %v", got, err)
+	}
+	if got, err := call(t, m, "HEX_CAUGHT", `"41ff"`); err != nil || got != `"VALUE_ERROR"` {
+		t.Errorf("HEX_CAUGHT: %s, %v", got, err)
+	}
+	for _, arg := range []string{"\"\xff\"", `"\ud800"`, `"x\udc00"`} {
+		_, err := call(t, m, "TEXT", arg)
+		var e *vm.Exception
+		if err == nil || errors.As(err, &e) || !strings.Contains(err.Error(), "UTF-8") && !strings.Contains(err.Error(), "surrogate") {
+			t.Errorf("TEXT(%q): %v", arg, err)
+		}
+	}
+	if _, err := call(t, m, "ECHO", `{"CODE":"A1","NAME":"\udbff","AMOUNT":"1.00","STATUS":"OPEN"}`); err == nil {
+		t.Error("ECHO with a lone surrogate accepted")
+	}
+	if got, err := call(t, m, "TEXT", `"\ud83d\ude00"`); err != nil || got != "\"[\U0001F600]\"" {
+		t.Errorf("TEXT(pair): %s, %v", got, err)
+	}
+}
+
 // TestLinkChecksGoTypes rejects an implementation whose Go types do not
 // fit the declaration.
 func TestLinkChecksGoTypes(t *testing.T) {

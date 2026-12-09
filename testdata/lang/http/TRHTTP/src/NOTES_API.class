@@ -8,7 +8,14 @@ public class /TRHTTP/NOTES_API implements /TRBASE/HTTP_HANDLER
     end
     var note: /TRHTTP/NOTES
     note.NOTE_ID = UUID.RANDOM()
-    note.TEXT = request.QUERY("text") default "-"
+    # A parameter that is not valid UTF-8 cannot be a text.
+    try
+      note.TEXT = request.QUERY("text") default "-"
+    catch e: /RT/VALUE_ERROR
+      response.SET_STATUS(400)
+      response.WRITE_TEXT("VALUE_ERROR")
+      return true
+    end
     insert note
     if request.QUERY("log") is not null
       log info "note stored"

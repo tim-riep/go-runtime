@@ -187,6 +187,7 @@ func TestFilterErrors(t *testing.T) {
 		"contains(NAME)", "QUANTITY eq 'a'", "QUANTITY gt null", "DUE_ON eq 2026-02-30", "NAME eq 'a' and", "STATUS in ()",
 		"NAME eq 'a\x00b'", "contains(NAME,'\x00')", "tolower(NAME) eq 'a\x00'", "NAME in ('a','\x00')",
 		"tolower(NOTE) in ('x', null)",
+		"NAME eq 'a\xffb'", "contains(NAME,'\xc3')", "NAME lt '\xc3'", "NAME\xff eq 'a'", "NAME in ('a','\xff')",
 	} {
 		if x, e := odata.ParseFilter(filter, items); e == nil {
 			t.Errorf("%q accepted: %#v", filter, x)
@@ -320,6 +321,10 @@ func TestParsePath(t *testing.T) {
 		"Items('a%00b')":           http.StatusBadRequest,
 		"Items(ITEM_ID='a%00')":    http.StatusBadRequest,
 		"Items('I1')/Parts('%00')": http.StatusBadRequest,
+		"Items('a%FFb')":           http.StatusBadRequest,
+		"Items(ITEM_ID='%C3')":     http.StatusBadRequest,
+		"Items('I1')/Parts('%FF')": http.StatusBadRequest,
+		"It%FFems":                 http.StatusBadRequest,
 	} {
 		set := m
 		if strings.HasPrefix(path, "ExchangeRates") {
@@ -328,6 +333,77 @@ func TestParsePath(t *testing.T) {
 		if p, e := odata.ParsePath(set, path); e == nil || e.Status != status {
 			t.Errorf("%s: %+v %v, want %d", path, p, e, status)
 		}
+	}
+}
+
+// TestInvalidUTF8 rejects paths and filters that are not valid UTF-8 with
+// 400, while valid non-ASCII text is accepted unchanged.
+func TestInvalidUTF8(t *testing.T) {
+	m := itemsModel(t)
+	p, e := odata.ParsePath(m, "Items('%C3%84')")
+	if e != nil || len(p.Key) != 1 || p.Key[0].Value.Text != "Ä" {
+		t.Errorf("Items('Ä'): %+v %v", p, e)
+	}
+	if _, e := odata.ParseFilter("NAME eq 'Ä'", m.Set("Items").Type); e != nil {
+		t.Errorf("NAME eq 'Ä': %v", e)
+	}
+	_, e = odata.ParseFilter("NAME eq 'a\xffb'", m.Set("Items").Type)
+	if e == nil || e.Status != http.StatusBadRequest || !strings.Contains(e.Error(), "not valid UTF-8 text at position 11") {
+		t.Errorf("position: %v", e)
+	}
+}
+
+// TestQueryInvalidUTF8 rejects system query options that are not valid
+// UTF-8 with 400 and leaves custom options alone.
+func TestQueryInvalidUTF8(t *testing.T) {
+	for _, raw := range []string{
+		"$filter=NAME%20eq%20%27%FF%27", "$orderby=NAME%FF", "$select=NAME,%FF", "$expand=Parts%FF",
+		"$skiptoken=%FF", "$search=%FF", "$format=%FF", "$fil%FFter=1",
+	} {
+		if _, e := query(t, raw); e == nil || e.Status != http.StatusBadRequest {
+			t.Errorf("%s: %v", raw, e)
+		} else if strings.Contains(e.Error(), "\xff") {
+			t.Errorf("%s echoes the bytes: %q", raw, e.Error())
+		}
+	}
+	if _, e := query(t, "tenant=%FF&$filter=NAME%20eq%20%27%C3%84%27"); e != nil {
+		t.Errorf("custom option: %v", e)
+	}
+}
+
+// TestDecodeEntityInvalidUTF8 rejects bodies that encoding/json would
+// change by replacing bytes with U+FFFD.
+func TestDecodeEntityInvalidUTF8(t *testing.T) {
+	items := itemsModel(t).Set("Items").Type
+	for _, body := range []string{
+		"{\"ITEM_ID\":\"I1\",\"NAME\":\"a\xffb\"}",
+		`{"ITEM_ID":"I1","NAME":"\ud800"}`,
+		`{"ITEM_ID":"I1","NAME":"x\udc00"}`,
+		`{"ITEM_ID":"I1","\ud800":1}`,
+		`{"ITEM_ID":"I1","Parts":[{"NAME":"\ud800"}]}`,
+	} {
+		if _, e := odata.DecodeEntity(items, []byte(body), odata.ChangeCreate); e == nil || e.Status != http.StatusBadRequest {
+			t.Errorf("%q: %v", body, e)
+		}
+		if _, _, e := odata.DecodeObject([]byte(body)); e == nil || e.Status != http.StatusBadRequest {
+			t.Errorf("DecodeObject %q: %v", body, e)
+		}
+	}
+	b, e := odata.DecodeEntity(items, []byte(`{"ITEM_ID":"\u00c41","NAME":"\ud83d\ude00","NOTE":"","AMOUNT":null}`), odata.ChangeCreate)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if b.Fields["ITEM_ID"] != "Ä1" || b.Fields["NAME"] != "\U0001F600" || b.Fields["NOTE"] != "" || b.Fields["AMOUNT"] != nil {
+		t.Errorf("fields %#v", b.Fields)
+	}
+	str := &model.Domain{Type: model.String}
+	for _, raw := range []string{"\"\xff\"", `"\ud800"`} {
+		if v, err := odata.DecodeValue(str, []byte(raw)); err == nil {
+			t.Errorf("DecodeValue %q: %#v", raw, v)
+		}
+	}
+	if v, err := odata.DecodeValue(str, []byte(`"Ä"`)); err != nil || v != "Ä" {
+		t.Errorf("DecodeValue Ä: %#v %v", v, err)
 	}
 }
 

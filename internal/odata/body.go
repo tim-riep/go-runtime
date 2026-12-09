@@ -51,8 +51,33 @@ type ChildBodies struct {
 }
 
 // DecodeObject reads a JSON object and keeps the order of its members and
-// the exact text of numbers.
+// the exact text of numbers. A body that is not valid UTF-8 or that holds
+// a lone surrogate escape such as "\ud800" answers 400 (see checkBody):
+// encoding/json would replace either with U+FFFD, so the decoded value
+// would not be the one that was sent. Every request body, including that
+// of a future $batch, is decoded through DecodeObject.
 func DecodeObject(body []byte) ([]string, map[string]json.RawMessage, *Error) {
+	if e := checkBody(body); e != nil {
+		return nil, nil, e
+	}
+	return decodeObject(body)
+}
+
+// checkBody rejects a JSON body whose strings cannot be decoded without
+// loss, see model.CheckJSONText.
+func checkBody(body []byte) *Error {
+	switch model.CheckJSONText(body) {
+	case nil:
+		return nil
+	case model.ErrLoneSurrogate:
+		return Errorf(http.StatusBadRequest, CodeInvalidRequest, "the body contains a lone surrogate escape")
+	}
+	return Errorf(http.StatusBadRequest, CodeInvalidRequest, "the body is not valid UTF-8 text")
+}
+
+// decodeObject is DecodeObject for a part of a body that was checked as a
+// whole.
+func decodeObject(body []byte) ([]string, map[string]json.RawMessage, *Error) {
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.UseNumber()
 	tok, err := d.Token()
@@ -119,7 +144,7 @@ func decodeEntity(t *EntityType, keys []string, vals map[string]json.RawMessage,
 			}
 			cb := ChildBodies{Nav: nav}
 			for i, it := range items {
-				ck, cv, e := DecodeObject(it)
+				ck, cv, e := decodeObject(it)
 				if e != nil {
 					return nil, e.At(target)
 				}
@@ -165,8 +190,12 @@ func (e valueError) Error() string { return string(e) }
 // DecodeValue reads a value of a domain from JSON into the form of the
 // transaction buffer: text for CHAR, STRING, DEC and UUID, int64, bool,
 // time.Time and bytes. Int64 and decimals come as number or string and
-// never pass through floating point.
+// never pass through floating point. Raw text that is not valid UTF-8 or
+// holds a lone surrogate escape is rejected (see model.CheckJSONText).
 func DecodeValue(d *model.Domain, raw json.RawMessage) (any, error) {
+	if err := model.CheckJSONText(raw); err != nil {
+		return nil, valueError(err.Error())
+	}
 	raw = bytes.TrimSpace(raw)
 	if bytes.Equal(raw, []byte("null")) {
 		return nil, nil

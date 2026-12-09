@@ -106,6 +106,15 @@ validation, repository, database, Go API, JSON and CLI and never converts one in
   raises `/RT/CHECK_VIOLATION`, and defaults and fixed values with it are invalid. A value
   with U+0000 compared with a text field follows the rule that no stored text holds it (see
   the language reference).
+- CHAR and STRING values are always valid UTF-8, on every database and in every layer:
+  writing other bytes raises `/RT/CHECK_VIOLATION`, OData answers 400 for paths, system
+  query options and bodies, natives returning such text raise `/RT/VALUE_ERROR`, and run
+  arguments and JSON inputs are rejected. JSON with a lone surrogate escape such as
+  `"\ud800"` is rejected too, because `encoding/json` would replace it by U+FFFD: nothing is
+  ever replaced. The kernel never binds such a text in SQL: `=` matches nothing, `<>` every
+  non-null value, `in` leaves it out, ordering is an error. Existing SQLite rows with such
+  bytes are not migrated: they still read, keys and `=` do not reach them, and rewriting them
+  raises `/RT/CHECK_VIOLATION`.
 - Text columns compare in byte order on both databases: PostgreSQL columns have the
   collation `"C"`, as SQLite and Go compare. Comparisons, `order by`, indexes and
   authorization filters therefore give the same result everywhere. Kernel version 14

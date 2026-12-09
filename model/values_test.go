@@ -15,6 +15,8 @@
 package model
 
 import (
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -76,6 +78,119 @@ func TestCanonicalRejectsNul(t *testing.T) {
 	if _, err := s.ParseJSON([]byte(`"a\u0000"`)); err == nil || !strings.Contains(err.Error(), "U+0000") {
 		t.Errorf("ParseJSON: got %v", err)
 	}
+}
+
+func TestCanonicalRejectsInvalidUTF8(t *testing.T) {
+	for _, c := range []struct {
+		d  Domain
+		in string
+	}{
+		{Domain{Type: Char, Length: 5}, "a\xffb"},
+		{Domain{Type: Char, Length: 1}, "\xff"},
+		{Domain{Type: String}, "\xc3"},
+		{Domain{Type: String}, "\xed\xa0\x80"},
+	} {
+		if _, err := c.d.Canonical(c.in); !errors.Is(err, ErrInvalidUTF8) {
+			t.Errorf("%s %q: got %v", c.d.TypeString(), c.in, err)
+		}
+	}
+	s := Domain{Type: String}
+	if _, err := s.Canonical("\x00\xff"); !errors.Is(err, ErrNulInText) {
+		t.Errorf("NUL first: got %v", err)
+	}
+	for _, d := range []Domain{{Type: Char, Length: 3}, {Type: String}} {
+		for _, in := range []string{"Äöü", "\uFFFD", ""} {
+			if got, err := d.Canonical(in); err != nil || got != in {
+				t.Errorf("%s %q: got %q, %v", d.TypeString(), in, got, err)
+			}
+		}
+	}
+}
+
+func TestParseJSONText(t *testing.T) {
+	s := Domain{Type: String}
+	for _, raw := range []string{`"\ud800"`, `"x\uDC00"`, `"\ud800\u0041"`, `"\ud800x"`, "\"a\xffb\""} {
+		if _, err := s.ParseJSON([]byte(raw)); err == nil {
+			t.Errorf("%q accepted", raw)
+		}
+	}
+	for raw, want := range map[string]string{
+		`"\ud83d\ude00"`: "\U0001F600",
+		`"\uD83D\uDE00"`: "\U0001F600",
+		`"\u00e4"`:       "ä",
+		`"\ufffd"`:       "\uFFFD",
+		`"�"`:            "\uFFFD",
+		`""`:             "",
+	} {
+		if got, err := s.ParseJSON([]byte(raw)); err != nil || got != want {
+			t.Errorf("%s: got %q, %v", raw, got, err)
+		}
+	}
+}
+
+func TestCheckJSONText(t *testing.T) {
+	for _, c := range []struct {
+		raw string
+		err error
+	}{
+		{`"\\ud800"`, nil},
+		{`{"a\\":"\\ud800"}`, nil},
+		{`\ud800`, nil},
+		{`"\"\ud800"`, ErrLoneSurrogate},
+		{`{"k":"\uDBFF\uDFFF"}`, nil},
+		{`{"k":"\uDBFF"}`, ErrLoneSurrogate},
+		{`{"k\udc00":1}`, ErrLoneSurrogate},
+		{"\"\xff\"", ErrInvalidUTF8},
+		{`"\`, nil},
+		{`"\u12`, nil},
+		{`"\ud800`, ErrLoneSurrogate},
+		{`"\ud800\u`, ErrLoneSurrogate},
+		{`"\uzzzz"`, nil},
+		{``, nil},
+	} {
+		if err := CheckJSONText([]byte(c.raw)); err != c.err {
+			t.Errorf("%q: got %v, want %v", c.raw, err, c.err)
+		}
+	}
+}
+
+// FuzzCheckJSONText checks that a JSON text accepted by CheckJSONText
+// decodes to strings with U+FFFD only where the input had it.
+func FuzzCheckJSONText(f *testing.F) {
+	for _, s := range []string{`"a"`, `"\ud800"`, `["\ud83d\ude00","\\ud800"]`, `{"\u00e4":"\ufffd"}`, "\"\xff\""} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		if CheckJSONText(raw) != nil {
+			return
+		}
+		var v any
+		if json.Unmarshal(raw, &v) != nil {
+			return
+		}
+		if strings.Contains(string(raw), "\uFFFD") || strings.Contains(strings.ToLower(string(raw)), `\ufffd`) {
+			return
+		}
+		var walk func(any)
+		walk = func(v any) {
+			switch x := v.(type) {
+			case string:
+				if strings.ContainsRune(x, '\uFFFD') {
+					t.Errorf("%q decodes to %q", raw, x)
+				}
+			case []any:
+				for _, e := range x {
+					walk(e)
+				}
+			case map[string]any:
+				for k, e := range x {
+					walk(k)
+					walk(e)
+				}
+			}
+		}
+		walk(v)
+	})
 }
 
 func TestScaledDecimal(t *testing.T) {

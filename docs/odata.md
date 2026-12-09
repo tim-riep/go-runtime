@@ -257,6 +257,12 @@ entity sets of objects. Arithmetic, other functions, paths along navigations, `a
 answer 501 with the part that is not supported; syntax errors answer 400 with the position.
 Text values cannot contain the character U+0000: a body with it, a string literal with it in
 `$filter` and a key with it answer 400, for every entity set.
+Text values are always valid UTF-8: a path, a system query option (name or value of an option
+starting with `$`, also `$format` and `$search`) and a body that is not, or a body with a lone
+surrogate escape such as `"\ud800"`, answer 400 for every method and entity set, without
+repeating the bytes; nothing is replaced by U+FFFD. Valid escapes and surrogate pairs are
+accepted. Custom query options are not read and not checked. A future `$batch` decodes its
+parts by the same rule.
 
 Pages have at most the size of the node, 200 by default, or less with
 `Prefer: odata.maxpagesize`. `$top` larger than a page gets `@odata.nextLink` like a query

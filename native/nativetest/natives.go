@@ -19,6 +19,7 @@ package nativetest
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -177,6 +178,28 @@ func init() {
 			return 0, err
 		}
 		return int64(len(data)), nil
+	})
+	unhex := func(s string) string {
+		b, _ := hex.DecodeString(s)
+		return string(b)
+	}
+	register("HEX_TEXT", "(hex: STRING) returns STRING", func(c *native.Context, h string) (string, error) { return unhex(h), nil })
+	register("HEX_OPTIONAL", "(hex: STRING) returns STRING?", func(c *native.Context, h string) (model.Optional[string], error) {
+		return model.Some(unhex(h)), nil
+	})
+	item := func(h string) Item {
+		amount, _ := dec.Parse("1.00", 2)
+		return Item{Code: "A1", Name: "n", Note: model.Some(unhex(h)), Amount: amount, Status: StatusOpen}
+	}
+	register("HEX_ITEM", "(hex: STRING) returns /TRTEST/ITEM", func(c *native.Context, h string) (Item, error) { return item(h), nil })
+	register("HEX_ITEMS", "(hex: STRING) returns /TRTEST/ITEMS", func(c *native.Context, h string) ([]Item, error) {
+		ok := item("")
+		bad := item("")
+		bad.Name = unhex(h)
+		return []Item{ok, bad}, nil
+	})
+	register("HEX_FAIL", "(hex: STRING) raises /TRTEST/FAILED", func(c *native.Context, h string) error {
+		return native.Raise("/TRTEST/FAILED", unhex(h), 1)
 	})
 	Registry.Register(native.Method{Package: "TRTEST", Class: class, Method: "TICK", Static: true, Signature: "() returns TIMESTAMP",
 		Capabilities: []string{model.CapabilityClock}, Func: func(c *native.Context) (time.Time, error) { return c.Now(), nil }})

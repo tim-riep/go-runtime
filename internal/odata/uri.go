@@ -16,10 +16,13 @@ package odata
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // KeyValue is the value of a key property in a key predicate.
@@ -76,6 +79,11 @@ func ParsePath(m *Model, escaped string) (*Path, *Error) {
 		}
 		if strings.IndexByte(u, 0) >= 0 {
 			return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, "the path contains the character U+0000")
+		}
+		// Text values are always valid UTF-8 (PostgreSQL text cannot hold
+		// anything else), so such a path is rejected on every database.
+		if !utf8.ValidString(u) {
+			return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, "the path is not valid UTF-8 text")
 		}
 		segs[i] = u
 	}
@@ -280,11 +288,35 @@ type Query struct {
 var unsupportedOptions = map[string]bool{"$search": true, "$apply": true, "$levels": true, "$compute": true, "$index": true,
 	"$schemaversion": true, "$deltatoken": true, "$id": true}
 
+// CheckQueryText rejects system query options (those whose name starts
+// with $) whose name or value is not valid UTF-8 text, with 400. The
+// message never repeats the bytes. Custom query options are not read by
+// the service and are not checked.
+func CheckQueryText(values url.Values) *Error {
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		if !strings.HasPrefix(name, "$") {
+			continue
+		}
+		if !utf8.ValidString(name) {
+			return Errorf(http.StatusBadRequest, CodeInvalidRequest, "the name of a system query option is not valid UTF-8 text")
+		}
+		for _, v := range values[name] {
+			if !utf8.ValidString(v) {
+				return Errorf(http.StatusBadRequest, CodeInvalidRequest, name+" is not valid UTF-8 text")
+			}
+		}
+	}
+	return nil
+}
+
 // ParseQuery parses the system query options for an entity type. Options
 // without $ are custom options, such as tenant and lang, and stay unread.
 // A system query option with an empty value is an error, not the same as
 // the option left out.
 func ParseQuery(values url.Values, t *EntityType) (*Query, *Error) {
+	if e := CheckQueryText(values); e != nil {
+		return nil, e
+	}
 	q := &Query{Top: -1}
 	for name := range values {
 		if !strings.HasPrefix(name, "$") {

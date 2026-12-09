@@ -283,7 +283,9 @@ func (m *Machine) alloc(n int64) {
 // fail raises a runtime error of the VM.
 func (m *Machine) fail(class, format string, args ...any) *thrown {
 	r := m.newObject(m.image.rt[class])
-	m.setField(r, m.image.textField, Str(fmt.Sprintf(format, args...)))
+	// The text is a diagnostic message that may quote Go errors with
+	// bytes from outside; as a STRING it must be valid UTF-8.
+	m.setField(r, m.image.textField, Str(strings.ToValidUTF8(fmt.Sprintf(format, args...), "\uFFFD")))
 	return &thrown{obj: r, pc: -1}
 }
 

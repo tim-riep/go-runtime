@@ -34,6 +34,29 @@ public class /TRTEST/NATIVES
 
   public static method TICK() returns TIMESTAMP executed by kernel
 
+  # Return the bytes given in hexadecimal as a text, also when they are not
+  # valid UTF-8: in a STRING, an optional, a structure, an array and the
+  # text of an exception.
+  public static method HEX_TEXT(hex: STRING) returns STRING executed by kernel
+
+  public static method HEX_OPTIONAL(hex: STRING) returns STRING? executed by kernel
+
+  public static method HEX_ITEM(hex: STRING) returns /TRTEST/ITEM executed by kernel
+
+  public static method HEX_ITEMS(hex: STRING) returns /TRTEST/ITEMS executed by kernel
+
+  public static method HEX_FAIL(hex: STRING) raises /TRTEST/FAILED executed by kernel
+
+  # Catches the error of a native method that returns a text that is not
+  # valid UTF-8.
+  public static method HEX_CAUGHT(hex: STRING) returns STRING
+    try
+      return HEX_TEXT(hex)
+    catch e: /RT/VALUE_ERROR
+      return "VALUE_ERROR"
+    end
+  end
+
   public static method NOTIFY(text: STRING) executed by kernel
 
   public static method NOTIFY_IN(target: SESSION, text: STRING) executed by kernel

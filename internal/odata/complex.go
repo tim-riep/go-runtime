@@ -63,7 +63,7 @@ func decodeComponent(c structure.Component, raw json.RawMessage, target string) 
 		if string(raw) == "null" {
 			return nil, nil
 		}
-		keys, vals, e := DecodeObject(raw)
+		keys, vals, e := decodeObject(raw)
 		if e != nil {
 			return nil, e.At(target)
 		}

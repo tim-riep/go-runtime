@@ -137,14 +137,15 @@ func (sb *sqlBuilder) columnCondition(column string, m *authorization.Matcher) (
 	if m.Any {
 		return col + " IS NOT NULL", nil
 	}
-	// Role validation rejects texts with U+0000; as a guard, values with it
-	// are left out, prefixes with it match nothing and range bounds with it
-	// follow the rule of fitComparison, so that it is never bound.
+	// Role validation rejects texts with U+0000 or that are not valid
+	// UTF-8; as a guard, such values are left out, such prefixes match
+	// nothing and such range bounds follow the rule of comparison, so that
+	// they are never bound.
 	var parts []string
 	if len(m.Values) > 0 {
 		var values []any
 		for _, v := range slices.Sorted(maps.Keys(m.Values)) {
-			if hasNul(d, v) {
+			if unstorableText(d, v) {
 				continue
 			}
 			if !integer {
@@ -161,7 +162,7 @@ func (sb *sqlBuilder) columnCondition(column string, m *authorization.Matcher) (
 		if integer {
 			lo, hi := r.Ints()
 			parts = append(parts, col+" BETWEEN "+sb.bind(lo)+" AND "+sb.bind(hi))
-		} else if hasNul(d, r.Low) || hasNul(d, r.High) {
+		} else if unstorableText(d, r.Low) || unstorableText(d, r.High) {
 			lo, err := sb.comparison(column, ">=", r.Low)
 			if err != nil {
 				return "", err
@@ -176,7 +177,7 @@ func (sb *sqlBuilder) columnCondition(column string, m *authorization.Matcher) (
 		}
 	}
 	for _, p := range m.Prefixes {
-		if hasNul(d, p) {
+		if unstorableText(d, p) {
 			continue
 		}
 		parts = append(parts, sb.d.HasPrefix(column, integer, p, sb.bind))
@@ -190,10 +191,11 @@ func (sb *sqlBuilder) columnCondition(column string, m *authorization.Matcher) (
 	return "(" + strings.Join(parts, " OR ") + ")", nil
 }
 
-// hasNul reports whether v is a text with U+0000 for a text column.
-func hasNul(d *model.Domain, v string) bool {
+// unstorableText reports whether v is a text with U+0000, or one that is
+// not valid UTF-8, for a text column: no stored text is such.
+func unstorableText(d *model.Domain, v string) bool {
 	_, nul := nulPrefix(d, v)
-	return nul
+	return nul || invalidText(d, v)
 }
 
 // filterText returns the canonical text of a value of the code, as the

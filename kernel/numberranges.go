@@ -283,6 +283,11 @@ func checkSubobjectAndYear(s *model.Schema, n *model.NumberRange, sub model.Opti
 	case !hasSub && given:
 		return numberError(rterr.NumberRangeArgument, n.Name, "the number range object has no subobject")
 	case hasSub:
+		// The value is stored and compared as text, so it must be one
+		// whatever its domain: no U+0000 and valid UTF-8.
+		if err := model.CheckText(v); err != nil {
+			return numberError(rterr.NumberRangeArgument, n.Name, "the subobject %s %q does not fit: %v", so.Name, v, err)
+		}
 		if d := subobjectDomain(s, so); d != nil {
 			if err := checkSubobjectValue(d, v); err != nil {
 				return numberError(rterr.NumberRangeArgument, n.Name, "the subobject %s %q does not fit: %v", so.Name, v, err)

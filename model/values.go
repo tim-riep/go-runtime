@@ -53,14 +53,36 @@ func CheckYear(t time.Time) error {
 // contains the character U+0000.
 var ErrNulInText = errors.New("value contains the character U+0000, which text fields cannot hold")
 
+// ErrInvalidUTF8 is returned by Canonical for a CHAR or STRING value that
+// is not valid UTF-8 text.
+var ErrInvalidUTF8 = errors.New("value is not valid UTF-8 text")
+
+// CheckText reports whether s can be a CHAR or STRING value: it must not
+// contain the character U+0000 (ErrNulInText, checked first) and must be
+// valid UTF-8 (ErrInvalidUTF8). The empty string is a valid text.
+func CheckText(s string) error {
+	if strings.IndexByte(s, 0) >= 0 {
+		return ErrNulInText
+	}
+	if !utf8.ValidString(s) {
+		return ErrInvalidUTF8
+	}
+	return nil
+}
+
 var (
 	decimalPattern = regexp.MustCompile(`^([+-]?)([0-9]+)(?:\.([0-9]+))?$`)
 	uuidPattern    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 )
 
 // ParseJSON converts a JSON value written in a package into the canonical
-// text form of the domain.
+// text form of the domain. Raw bytes that are not valid UTF-8 and lone
+// surrogate escapes are rejected (see CheckJSONText), since encoding/json
+// would replace them with U+FFFD.
 func (d *Domain) ParseJSON(raw json.RawMessage) (string, error) {
+	if err := CheckJSONText(raw); err != nil {
+		return "", err
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var v any
@@ -102,13 +124,14 @@ func (d *Domain) ParseJSON(raw json.RawMessage) (string, error) {
 
 // Canonical validates s against the domain's type and returns its canonical
 // text form. It does not check fixed values. CHAR and STRING values cannot
-// contain the character U+0000: PostgreSQL text cannot hold it, so it is
-// rejected on every database.
+// contain the character U+0000 and must be valid UTF-8 (see CheckText):
+// PostgreSQL text cannot hold anything else, so it is rejected on every
+// database.
 func (d *Domain) Canonical(s string) (string, error) {
 	switch d.Type {
 	case Char, String:
-		if strings.IndexByte(s, 0) >= 0 {
-			return "", ErrNulInText
+		if err := CheckText(s); err != nil {
+			return "", err
 		}
 	}
 	switch d.Type {

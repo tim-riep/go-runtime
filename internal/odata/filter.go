@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/tim-riep/go-runtime/model"
 )
@@ -116,6 +117,20 @@ var (
 
 // lex splits an expression into tokens.
 func lex(s string) ([]token, *Error) {
+	// Text values are always valid UTF-8 (PostgreSQL text cannot hold
+	// anything else), so an expression that is not is rejected before any
+	// literal reaches a comparison.
+	if !utf8.ValidString(s) {
+		i := 0
+		for i < len(s) {
+			r, n := utf8.DecodeRuneInString(s[i:])
+			if r == utf8.RuneError && n <= 1 {
+				break
+			}
+			i += n
+		}
+		return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, fmt.Sprintf("the filter is not valid UTF-8 text at position %d", i+1))
+	}
 	var out []token
 	for i := 0; i < len(s); {
 		c := s[i]

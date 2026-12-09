@@ -15,10 +15,17 @@
 package kernel
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/tim-riep/go-runtime/authorization"
+	"github.com/tim-riep/go-runtime/dialect"
+	"github.com/tim-riep/go-runtime/dialect/postgres"
+	"github.com/tim-riep/go-runtime/dialect/sqlite"
 	"github.com/tim-riep/go-runtime/model"
+	"github.com/tim-riep/go-runtime/vm"
 )
 
 func TestFitComparison(t *testing.T) {
@@ -94,6 +101,13 @@ func TestFitComparison(t *testing.T) {
 		{char2, "<", "abc\x00", "<= abc"},
 		{int4, "<", "1\x00", "< 1\x00"},
 		{str, "<", "b", "< b"},
+		// No stored text is invalid UTF-8; ordering is left to comparison,
+		// which rejects it.
+		{str, "=", "A\xff", "never"},
+		{str, "<>", "A\xff", "always"},
+		{str, "<", "A\xff", "< A\xff"},
+		{char2, "=", "\xff\x00", "never"},
+		{str, "<", "\xff\x00", "< \xff\x00"},
 	} {
 		op, v, vd := fitComparison(c.d, c.op, c.v)
 		got := fmt.Sprintf("%s %v", op, v)
@@ -105,6 +119,52 @@ func TestFitComparison(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s %s %v: %s, want %s", c.d.TypeString(), c.op, c.v, got, c.want)
+		}
+	}
+}
+
+// TestInvalidTextNeverBound compares a STRING column with a text that is
+// not valid UTF-8: no stored text is such, so = matches nothing, <> every
+// value, in leaves it out, ordering is an error, a write is a check
+// violation, and the text is never bound, on every dialect.
+func TestInvalidTextNeverBound(t *testing.T) {
+	table := &model.Table{Name: "/TRX/T", Fields: []model.Field{{Name: "NOTE", Domain: "/TRX/TEXT"}}}
+	phys := &model.Physical{Domains: map[string]*model.Domain{"/TRX/TEXT": {Type: model.String}}}
+	for _, d := range []dialect.Dialect{sqlite.New(), postgres.New()} {
+		sb := func() *sqlBuilder { return &sqlBuilder{d: d, table: table, phys: phys} }
+		bad := "A\xff"
+		for op, want := range map[string]string{"=": " <> ", "<>": " = "} {
+			b := sb()
+			got, err := b.comparison("NOTE", op, bad)
+			if err != nil || !strings.Contains(got, want) || len(b.args) != 0 {
+				t.Errorf("%s %s: %q %v %v", d.Name(), op, got, err, b.args)
+			}
+		}
+		for _, op := range []string{"<", "<=", ">", ">="} {
+			b := sb()
+			if got, err := b.comparison("NOTE", op, bad); err == nil || !strings.Contains(err.Error(), "UTF-8") || len(b.args) != 0 {
+				t.Errorf("%s %s: %q %v %v", d.Name(), op, got, err, b.args)
+			}
+		}
+		b := sb()
+		if got, err := b.compared("NOTE", bad); err == nil || len(b.args) != 0 {
+			t.Errorf("%s compared: %q %v", d.Name(), got, err)
+		}
+		b = sb()
+		phs, err := b.members("NOTE", []any{"B", bad})
+		if err != nil || len(phs) != 1 || len(b.args) != 1 || b.args[0] != "B" {
+			t.Errorf("%s members: %v %v %v", d.Name(), phs, err, b.args)
+		}
+		b = sb()
+		var dbe *vm.DatabaseError
+		if _, err := b.value("NOTE", bad); !errors.As(err, &dbe) || dbe.Class != "/RT/CHECK_VIOLATION" || !strings.Contains(err.Error(), "UTF-8") {
+			t.Errorf("%s value: %v", d.Name(), err)
+		}
+		b = sb()
+		m := &authorization.Matcher{Values: map[string]struct{}{"B": {}, bad: {}}, Prefixes: []string{bad}}
+		cond, err := b.columnCondition("NOTE", m)
+		if err != nil || len(b.args) != 1 || !strings.Contains(fmt.Sprint(b.args), "B") || strings.Contains(fmt.Sprint(b.args), "\xff") {
+			t.Errorf("%s columnCondition: %q %v %q", d.Name(), cond, err, b.args)
 		}
 	}
 }

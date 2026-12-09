@@ -52,6 +52,12 @@ func (k *Kernel) serveService(w http.ResponseWriter, r *http.Request, sr *servic
 	case "$batch":
 		sr.fail(w, odata.Errorf(http.StatusNotImplemented, odata.CodeNotImplemented, "$batch"))
 	default:
+		// System query options that are not valid UTF-8 answer 400 for
+		// every method, before $format or the path is read.
+		if e := odata.CheckQueryText(r.URL.Query()); e != nil {
+			sr.fail(w, e)
+			return
+		}
 		path, e := odata.ParsePath(sr.m, escapedResource(r))
 		if e != nil {
 			sr.fail(w, e)

@@ -280,11 +280,12 @@ func (b *entityBuffer) selectRows(ctx context.Context, table string, where map[s
 	if err := b.needTenant(table); err != nil {
 		return nil, err
 	}
-	// No stored text holds U+0000, so a key or where value with it matches
-	// no row on any database; it is never bound.
+	// No stored text holds U+0000 or is not valid UTF-8, so a key or where
+	// value with such a text matches no row on any database; it is never
+	// bound.
 	for f, v := range where {
 		if fd := b.domain(table, f); fd != nil {
-			if _, nul := nulPrefix(fd, v); nul {
+			if _, nul := nulPrefix(fd, v); nul || invalidText(fd, v) {
 				return nil, nil
 			}
 		}

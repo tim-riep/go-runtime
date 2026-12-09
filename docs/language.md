@@ -130,7 +130,9 @@ stored and raise `/RT/OVERFLOW`.
 Everything else is explicit with `as`: between number types, from and to `STRING`,
 between `DATE` and `TIMESTAMP`, from `UUID` to `STRING` and back, and between `STRING`
 and `BYTES` in UTF-8. Invalid text and bytes that are no UTF-8 raise
-`/RT/CONVERSION_ERROR`.
+`/RT/CONVERSION_ERROR`. A `STRING` value is always valid UTF-8: arguments of `rt run` and
+other JSON inputs of code that are not valid UTF-8 or hold a lone surrogate escape such as
+`"\ud800"` are rejected before the code runs.
 
 `DEC` arithmetic is exact. `+` and `-` keep the larger scale, `*` adds the scales, `/`
 has the scale of the larger operand scale but at least 6. A smaller scale needs `as`,
@@ -554,7 +556,9 @@ end
   every value that is not null, `<`, `<=`, `>` and `>=` compare with the text before the
   U+0000 (`< x` and `<= x` as `<=`, `> x` and `>= x` as `>`), `in` leaves it out, and a key
   of a business object with it finds no instance (`NOT_FOUND`). Writing it raises
-  `/RT/CHECK_VIOLATION`.
+  `/RT/CHECK_VIOLATION`. A `STRING` value in code is always valid UTF-8 (see Methods
+  executed by kernel), and so are stored texts: writing one that is not raises
+  `/RT/CHECK_VIOLATION`, and a key or a comparison with `=` never reaches one.
 - `authorized` in `where` keeps the rows whose fields the user is authorized for (see
   Authorization checks). Upper-case names are fields of the table, of `STRING` or integer
   types; other values come from the code, and `any` leaves a field out:
@@ -855,6 +859,12 @@ end
   a class may mix them with methods that have a body.
 - An implementation raises the exceptions the method declares. Any other error, and a
   panic of the implementation, becomes `/RT/NATIVE_ERROR`; the kernel goes on.
+- A text a method executed by kernel returns, also in an optional, an array or a struct, or
+  passes to an exception it raises, that is not valid UTF-8 raises `/RT/VALUE_ERROR`, which
+  code can catch: `request.QUERY("q")` for `?q=%FF`, for example. Methods that decode bytes
+  themselves keep their own exceptions, such as `BODY_TEXT()`. The text of exceptions the
+  kernel raises is a diagnostic message; bytes that are not valid UTF-8 in it are shown as
+  U+FFFD.
 - A class marked `executed by kernel` is a native class: its objects carry a value of the
   kernel that only its methods see, such as a compiled stylesheet. Native classes have no
   attributes, constants or constructor, are never `open` and extend nothing; their objects
@@ -1416,6 +1426,8 @@ rolls back, is logged with its stack, and no `catch` sees it.
 
 A body over `maxBodySize` raises `/RT/INPUT_TOO_LARGE`, which the kernel answers with 413
 when no handler catches it.
+`QUERY`, `QUERY_ALL`, `HEADER`, `HEADER_ALL` and `HANDLER_PARAMETER` raise `/RT/VALUE_ERROR`
+for a value that is not valid UTF-8, such as a query parameter `%FF`.
 
 | `/TRBASE/HTTP_RESPONSE`         | Effect                                                     |
 | ------------------------------- | ---------------------------------------------------------- |
