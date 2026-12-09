@@ -193,6 +193,9 @@ func TestClassifyError(t *testing.T) {
 		if cv.Kind != kind || cv.Table != "/TRDT/T" || cv.Constraint != "/TRDT/T#CK#X" || !errors.Is(cv, pe) {
 			t.Errorf("%s: %+v", code, cv)
 		}
+		if cv.OutOfRange != (code == "22003") {
+			t.Errorf("%s: out of range %v", code, cv.OutOfRange)
+		}
 	}
 	var lt *rterr.LockTimeout
 	if !errors.As(d.ClassifyError(&pgconn.PgError{Code: "55P03"}), &lt) {

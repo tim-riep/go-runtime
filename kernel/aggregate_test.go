@@ -156,6 +156,28 @@ func TestAggregateSumBeyondColumns(t *testing.T) {
 	})
 }
 
+// TestAggregateIntegerSumOverflow sums an INT8 field beyond the range of
+// INT8: code catches /RT/OVERFLOW on every database, with select single,
+// select into an array and a loop over a cursor, and the transaction goes
+// on after the caught error.
+func TestAggregateIntegerSumOverflow(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		aggregateKernel(t, k)
+		mustSums(t, k, "ADD", "9223372036854775807", `"1000"`, "1", `"1.00"`, "null", "null")
+		mustSums(t, k, "ADD", "9223372036854775806", `"1000"`, "1", `"1.00"`, "null", "null")
+		if got := mustSums(t, k, "INT_SUM_OVERFLOWS"); got != "OVERFLOW/OVERFLOW" {
+			t.Errorf("select: %s", got)
+		}
+		if got := mustSums(t, k, "INT_SUM_GROUPS_OVERFLOW"); got != "OVERFLOW" {
+			t.Errorf("cursor: %s", got)
+		}
+		if got := mustSums(t, k, "TOTAL", `"1000"`); got != `{"SUM_AMOUNT":"3.00","COUNT":3}` {
+			t.Errorf("total after the caught error: %s", got)
+		}
+	})
+}
+
 func TestAggregateRules(t *testing.T) {
 	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {

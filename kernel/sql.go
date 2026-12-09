@@ -38,6 +38,7 @@ type statement struct {
 	columns []string        // columns of the rows of select
 	domains []*model.Domain // their domains, for decoding
 	filters []filterUse     // authorization filters, for the trace
+	sums    bool            // the select list has sum columns
 }
 
 // filterUse is an authorization filter as the statement used it.
@@ -470,8 +471,10 @@ func (sb *sqlBuilder) where(q *bytecode.Query, tenant string, params []any, key 
 
 // selectList writes select with a list of fields and aggregates, grouped
 // by fields. columns are the names of the result columns. Sums over DEC
-// keep their scale with 38 digits; under SQLite, which sums the scaled
-// integers, a sum beyond 18 digits overflows.
+// keep their scale with 38 digits, sums over integers are INT8. A sum that
+// its result type (INT8 or DEC(38,s)) cannot hold raises /RT/OVERFLOW on
+// every database; under SQLite, which sums the scaled integers, a DEC sum
+// already overflows beyond 18 digits.
 func (sb *sqlBuilder) selectList(st *statement, q *bytecode.Query, columns []string, tenant string, args []any, limit int64) error {
 	pg := sb.d.Name() == "postgres"
 	var exprs []string
@@ -500,6 +503,7 @@ func (sb *sqlBuilder) selectList(st *statement, q *bytecode.Query, columns []str
 			exprs = append(exprs, "COUNT(*)")
 			dom = &model.Domain{Type: model.Int8}
 		case "sum":
+			st.sums = true
 			sum := "SUM(" + sb.q(c.Field) + ")"
 			if dom.Type == model.Dec {
 				dom = &model.Domain{Type: model.Dec, Length: 38, Decimals: dom.Decimals}

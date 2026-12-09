@@ -289,7 +289,7 @@ func (s *session) Query(ctx context.Context, p *bytecode.Program, q *bytecode.Qu
 	err = s.guard(ctx, func() error {
 		rows, err := s.conn.QueryContext(ctx, st.text, st.args...)
 		if err != nil {
-			return err
+			return s.x.classifyQuery(st, err)
 		}
 		defer rows.Close()
 		rr := &resultRows{x: s.x, rows: rows, st: st, count: q.Kind == bytecode.QCount}
@@ -366,6 +366,25 @@ func (s *session) Exec(ctx context.Context, p *bytecode.Program, q *bytecode.Que
 	s.written = true
 	s.traceFilters(st, model.Some(n))
 	return n, nil
+}
+
+// classifyQuery classifies the errors of a select like classify. A value
+// out of range in a statement with sum columns comes from a sum that its
+// result type cannot hold, which raises /RT/OVERFLOW, as under SQLite.
+func (x *execution) classifyQuery(st *statement, err error) error {
+	if err == nil {
+		return nil
+	}
+	var de *vm.DatabaseError
+	if errors.As(err, &de) {
+		return err
+	}
+	var cv *rterr.ConstraintViolation
+	if st.sums && errors.As(x.d.ClassifyError(err), &cv) && cv.OutOfRange {
+		return &vm.DatabaseError{Class: "/RT/OVERFLOW", Text: "a sum exceeds its result type (INT8 or DEC(38,s)): " + cv.Err.Error()}
+	}
+	// The original error: classify classifies it itself.
+	return x.classify(err)
 }
 
 // overflow turns a failed check of a field that update ... set changes by
@@ -533,7 +552,7 @@ type resultRows struct {
 
 func (r *resultRows) Next() ([]any, bool, error) {
 	if !r.rows.Next() {
-		return nil, false, r.x.classify(r.rows.Err())
+		return nil, false, r.x.classifyQuery(r.st, r.rows.Err())
 	}
 	if r.count {
 		var n int64
@@ -587,23 +606,31 @@ const fetchSize = 200
 
 func (r *fetchRows) Next() ([]any, bool, error) {
 	if len(r.buf) == 0 && !r.done {
-		rows, err := r.s.conn.QueryContext(r.ctx, fmt.Sprintf("FETCH %d FROM %s", fetchSize, r.name))
-		if err != nil {
-			return nil, false, r.s.x.classify(err)
-		}
-		rr := &resultRows{x: r.s.x, rows: rows, st: r.st}
-		for {
-			vals, ok, err := rr.Next()
+		// PostgreSQL runs the query of the cursor when fetching, so FETCH
+		// runs in a savepoint: after an error that code catches, the
+		// transaction goes on.
+		err := r.s.guard(r.ctx, func() error {
+			rows, err := r.s.conn.QueryContext(r.ctx, fmt.Sprintf("FETCH %d FROM %s", fetchSize, r.name))
 			if err != nil {
-				rows.Close()
-				return nil, false, err
+				return r.s.x.classifyQuery(r.st, err)
 			}
-			if !ok {
-				break
+			defer rows.Close()
+			rr := &resultRows{x: r.s.x, rows: rows, st: r.st}
+			for {
+				vals, ok, err := rr.Next()
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return nil
+				}
+				r.buf = append(r.buf, vals)
 			}
-			r.buf = append(r.buf, vals)
+		})
+		if err != nil {
+			r.buf = nil
+			return nil, false, err
 		}
-		rows.Close()
 		if len(r.buf) < fetchSize {
 			r.done = true
 		}

@@ -84,6 +84,43 @@ public class /TRAGG/SUMS
     end
   end
 
+  # An integer sum beyond INT8, with select single and with select into an
+  # array.
+  public static method INT_SUM_OVERFLOWS() returns STRING
+    var single = "FITS"
+    try
+      var s = select single sum(POSTING_ID) from /TRAGG/POSTINGS
+      single = "{s.SUM_POSTING_ID default 0}"
+    catch e: /RT/OVERFLOW
+      single = "OVERFLOW"
+    end
+    var grouped = "FITS"
+    try
+      var rows = select ACCOUNT, sum(POSTING_ID) from /TRAGG/POSTINGS group by ACCOUNT
+      for row in rows
+        grouped = "{row.ACCOUNT}:{row.SUM_POSTING_ID default 0}"
+      end
+    catch e: /RT/OVERFLOW
+      grouped = "OVERFLOW"
+    end
+    return "{single}/{grouped}"
+  end
+
+  # An integer sum beyond INT8 in a loop over a cursor; the transaction
+  # goes on after the caught error.
+  public static method INT_SUM_GROUPS_OVERFLOW() returns STRING
+    var out: array of STRING = []
+    try
+      for row in select ACCOUNT, sum(POSTING_ID) from /TRAGG/POSTINGS group by ACCOUNT
+        out.APPEND("{row.ACCOUNT}:{row.SUM_POSTING_ID default 0}")
+      end
+      return "FITS"
+    catch e: /RT/OVERFLOW
+      ADD(1, "1000", 1, 1.00, null, null)
+      return "OVERFLOW"
+    end
+  end
+
   public static method BY_NOTE() returns STRING raises /TRBASE/XSLT_FAILED
     var out: array of STRING = []
     for row in select from /TRAGG/POSTINGS order by NOTE, POSTING_ID

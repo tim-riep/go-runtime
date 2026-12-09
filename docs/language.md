@@ -629,8 +629,10 @@ end
   `MIN_F`, `max(F)` `MAX_F` and `count()` `COUNT`, and `as NAME` names a column; an extension
   field `/PKG/F` gives `SUM_PKG_F`. The same list gives the same structure.
 - `count()` is `INT8`. `sum` over integers is `INT8?`, over `DEC(p,s)` `DEC(38,s)?`, so it is
-  exact; under SQLite, which stores `DEC` as scaled integers, a sum beyond 18 digits raises
-  `/RT/OVERFLOW`. `min` and `max` have the type of the field and are optional. Aggregates
+  exact. A sum that its result type cannot hold raises `/RT/OVERFLOW` on every database: an
+  integer sum beyond `INT8`, a `DEC` sum with more digits than `DEC(38,s)` holds, and under
+  SQLite, which stores `DEC` as scaled integers, already a `DEC` sum beyond 18 digits. `min`
+  and `max` have the type of the field and are optional. Aggregates
   skip `null`; over no row `sum`, `min` and `max` are `null` and `count()` is 0.
 - `select single` with aggregates and without `group by` gives exactly one row, the
   structure itself; with `group by` the first group or `null`.

@@ -406,6 +406,9 @@ type ConstraintViolation struct {
 	Kind       ViolationKind
 	Table      string
 	Constraint string
+	// OutOfRange: the value lies outside the range of its type (numeric
+	// value out of range).
+	OutOfRange bool
 	Err        error
 }
 
