@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -176,6 +177,79 @@ func TestODataChange(t *testing.T) {
 		}
 		if a := c.do("DELETE", itemsRoot+"Regions('NORTH')", with(eva, "If-Match", "*"), ""); a.status != 405 {
 			t.Errorf("DELETE on a table: %d", a.status)
+		}
+	})
+}
+
+// validLocation reports why loc is not a valid, percent-encoded URL whose
+// path survives url.Parse unchanged, or "" if it is.
+func validLocation(loc string) string {
+	for i := 0; i < len(loc); i++ {
+		c := loc[i]
+		switch {
+		case c == '%':
+			if i+2 >= len(loc) || !strings.ContainsRune("0123456789ABCDEF", rune(loc[i+1])) ||
+				!strings.ContainsRune("0123456789ABCDEF", rune(loc[i+2])) {
+				return "invalid escape"
+			}
+			i += 2
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case strings.IndexByte("-._~!$&'()*+,;=:@/", c) >= 0:
+		default:
+			return "the byte " + strconv.Quote(string(c)) + " is not escaped"
+		}
+	}
+	u, err := url.Parse(loc)
+	if err != nil {
+		return err.Error()
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "a query or fragment"
+	}
+	if p := u.EscapedPath(); !strings.HasSuffix(loc, p) || u.Scheme+"://"+u.Host+p != loc {
+		return "the escaped path " + p + " differs"
+	}
+	return ""
+}
+
+// TestODataLocationEscapesKeys creates items whose keys hold characters
+// that need escaping in URLs; Location and OData-EntityId are valid URLs
+// that lead back to the created item.
+func TestODataLocationEscapesKeys(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		c := itemsKernel(t, k)
+		eva := basicAuth("eva", "secret")
+		suffix := map[string]string{
+			"50%":    "Items('50%25')",
+			"x/y":    "Items('x%2Fy')",
+			"O'Neil": "Items('O''Neil')",
+			"Müller": "Items('M%C3%BCller')",
+			"A B":    "Items('A%20B')",
+		}
+		for _, key := range []string{"50%", "A#1", "A?B", "x/y", "A B", "O'Neil", "Müller", "a&b=c"} {
+			body, err := json.Marshal(map[string]any{"ITEM_ID": key, "NAME": "Name", "REGION": "NORTH"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := c.do("POST", itemsRoot+"Items", with(eva), string(body))
+			loc := a.header.Get("Location")
+			if a.status != 201 || a.header.Get("OData-EntityId") != loc || !strings.HasPrefix(loc, c.url+itemsRoot+"Items(") {
+				t.Errorf("POST %q: %d %v %s", key, a.status, a.header, a.body)
+				continue
+			}
+			if want, ok := suffix[key]; ok && !strings.HasSuffix(loc, itemsRoot+want) {
+				t.Errorf("POST %q: Location %s, want suffix %s", key, loc, want)
+			}
+			if why := validLocation(loc); why != "" {
+				t.Errorf("POST %q: Location %s is not valid: %s", key, loc, why)
+				continue
+			}
+			a = c.do("GET", strings.TrimPrefix(loc, c.url), eva, "")
+			var got struct{ ITEM_ID string }
+			if err := json.Unmarshal([]byte(a.body), &got); a.status != 200 || err != nil || got.ITEM_ID != key {
+				t.Errorf("GET %s: %d %s", loc, a.status, a.body)
+			}
 		}
 	})
 }

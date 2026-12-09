@@ -281,7 +281,10 @@ the save sequence at its end. If anything fails, nothing is written.
 - `POST` on an entity set or along a navigation to dependent entities creates an instance.
   Dependent instances in the body (`"Contacts": [ ... ]`, also along contained navigations)
   are created in the same statement, also with keys from UUIDs. The answer is 201 with the
-  entity, `Location` and `ETag`, or 204 for `Prefer: return=minimal`.
+  entity, `Location`, `OData-EntityId` and `ETag`, or 204 for `Prefer: return=minimal`.
+  `Location` and `OData-EntityId` hold the URL of the entity with its key values
+  percent-encoded (UTF-8), such as `Items('50%25')` or `Items('M%C3%BCller')`, so the URL
+  can be used as is.
 - `PATCH` changes exactly the properties of the body: `null` sets null, `""` the empty
   string, a missing property stays. `PUT` sets every field the client may change and null
   for those it leaves out. Both answer 204, or 200 with the entity for

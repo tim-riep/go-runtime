@@ -436,3 +436,115 @@ func TestMatchesDecimalsByValue(t *testing.T) {
 		}
 	}
 }
+
+// validPathText reports whether s holds only characters allowed unescaped
+// in a URL path and valid percent escapes.
+func validPathText(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '%':
+			if i+2 >= len(s) || !isUpperHex(s[i+1]) || !isUpperHex(s[i+2]) {
+				return false
+			}
+			i += 2
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case strings.IndexByte("-._~!$&'()*+,;=:@/", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func isUpperHex(c byte) bool { return '0' <= c && c <= '9' || 'A' <= c && c <= 'F' }
+
+// TestKeyTextEscapes writes key predicates percent-encoded for URL paths
+// and parses them back to the same key values.
+func TestKeyTextEscapes(t *testing.T) {
+	check := func(m *odata.Model, set string, row map[string]any, want string) {
+		t.Helper()
+		typ := m.Set(set).Type
+		text := odata.KeyText(typ, row)
+		if want != "" && text != want {
+			t.Errorf("%v: key text %s, want %s", row, text, want)
+		}
+		if !validPathText(text) {
+			t.Errorf("%v: key text %s holds characters not allowed in a path", row, text)
+		}
+		u, err := url.Parse("http://h/svc/" + set + text)
+		if err != nil || u.EscapedPath() != "/svc/"+set+text {
+			t.Errorf("%v: key text %s does not survive url.Parse: %v", row, text, err)
+		}
+		p, e := odata.ParsePath(m, set+text)
+		if e != nil {
+			t.Errorf("%v: parsing %s: %v", row, text, e)
+			return
+		}
+		if len(p.Key) != len(typ.Key) {
+			t.Errorf("%v: parsed key %+v", row, p.Key)
+		}
+		for _, k := range p.Key {
+			got := odata.GoValue(k.P.Domain, k.Value.Text)
+			want := row[k.P.Field.Name]
+			if tm, ok := want.(time.Time); ok {
+				if g, ok := got.(time.Time); !ok || !g.Equal(tm) {
+					t.Errorf("%s: %s parsed as %v, want %v", text, k.P.Name, got, want)
+				}
+				continue
+			}
+			if k.Value.Text != want {
+				t.Errorf("%s: %s parsed as %q, want %q", text, k.P.Name, k.Value.Text, want)
+			}
+		}
+	}
+	m := itemsModel(t)
+	for key, want := range map[string]string{
+		"I5":     "('I5')",
+		"50%":    "('50%25')",
+		"A#1":    "('A%231')",
+		"A?B":    "('A%3FB')",
+		"A B":    "('A%20B')",
+		"x/y":    "('x%2Fy')",
+		"O'Neil": "('O''Neil')",
+		"Müller": "('M%C3%BCller')",
+		"a&b=c":  "('a%26b%3Dc')",
+		"(x)":    "('%28x%29')",
+		"a,b":    "('a%2Cb')",
+		"a''b":   "('a''''b')",
+	} {
+		check(m, "Items", map[string]any{"ITEM_ID": key}, want)
+	}
+
+	cm := companyModel(t)
+	check(cm, "ExchangeRates", map[string]any{
+		"FROM_CURRENCY": "x/y'z",
+		"TO_CURRENCY":   "a,b",
+		"VALID_FROM":    time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	}, "")
+	text := odata.KeyText(cm.Set("ExchangeRates").Type, map[string]any{
+		"FROM_CURRENCY": "x/y'z",
+		"TO_CURRENCY":   "a,b",
+		"VALID_FROM":    time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	})
+	for _, part := range []string{"FROM_CURRENCY='x%2Fy''z'", "TO_CURRENCY='a%2Cb'", "VALID_FROM=2026-01-01"} {
+		if !strings.Contains(text, part) {
+			t.Errorf("compound key text %s lacks %s", text, part)
+		}
+	}
+
+	// Other key types keep their text.
+	for _, c := range []struct {
+		typ  model.BaseType
+		v    any
+		want string
+	}{
+		{model.Timestamp, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), "(2026-01-02T03:04:05.000000Z)"},
+		{model.Int4, int64(42), "(42)"},
+	} {
+		et := &odata.EntityType{Key: []*odata.Property{{Name: "K", Field: &model.Field{Name: "K"}, Domain: &model.Domain{Type: c.typ}}}}
+		if got := odata.KeyText(et, map[string]any{"K": c.v}); got != c.want {
+			t.Errorf("%s key text %s, want %s", c.typ, got, c.want)
+		}
+	}
+}

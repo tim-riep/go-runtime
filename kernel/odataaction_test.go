@@ -136,5 +136,24 @@ func TestODataExtensionOfTRDEMOFIN(t *testing.T) {
 		if a := c.do("POST", root+"Companies('C1')/TRDEMOFIN.TRDEMOOTTO_SYNC", with(anna), ""); a.status != 403 {
 			t.Errorf("TRDEMOOTTO_SYNC in France: %d %s", a.status, a.body)
 		}
+
+		// A parent key that needs escaping is percent-encoded in the
+		// Location and in the context URL of the contained entity.
+		if a := c.do("POST", root+"Companies", with(anna), `{"COMPANY_ID":"C 1/x'%","NAME":"Odd","COUNTRY":"FR"}`); a.status != 201 {
+			t.Fatalf("POST of a company with an odd key: %d %s", a.status, a.body)
+		}
+		const parent = "Companies('C%201%2Fx''%25')"
+		a = c.do("POST", root+parent+"/TRDEMOOTTO_COMPANY_CHANNELS", with(anna), `{"CHANNEL":"web"}`)
+		location = a.header.Get("Location")
+		if a.status != 201 || !strings.Contains(location, parent+"/TRDEMOOTTO_COMPANY_CHANNELS(") || a.header.Get("OData-EntityId") != location {
+			t.Fatalf("POST along the contained navigation of an odd key: %d %v %s", a.status, a.header, a.body)
+		}
+		if why := validLocation(location); why != "" {
+			t.Fatalf("Location %s is not valid: %s", location, why)
+		}
+		if a := c.do("GET", strings.TrimPrefix(location, c.url), anna, ""); a.status != 200 || !strings.Contains(a.body, `"COMPANY_ID":"C 1/x'%"`) ||
+			!strings.Contains(a.body, `$metadata#`+parent+`/TRDEMOOTTO_COMPANY_CHANNELS/$entity"`) {
+			t.Errorf("GET of the contained entity of an odd key: %d %s", a.status, a.body)
+		}
 	})
 }

@@ -497,7 +497,7 @@ func (sr *serviceRequest) answerChange(w http.ResponseWriter, r *http.Request, p
 			if path.Nav.Target != nil {
 				target = path.Nav.Target.Name
 			} else {
-				target = sr.resourceBase(r, path)
+				target = sr.resourceBase(path)
 			}
 		}
 		o.Set("@odata.context", sr.base+"$metadata#"+target+"/$entity")
@@ -517,9 +517,7 @@ func (sr *serviceRequest) locationOf(path *odata.Path, t *odata.EntityType, row 
 		}
 	}
 	// A contained entity lives below its parent.
-	segs := odataSegments(sr.resource)
-	nav := path.Nav.Name
-	return segs[0] + "/" + nav + odata.KeyText(t, row)
+	return sr.resourceBase(path) + odata.KeyText(t, row)
 }
 
 // coreMessages returns the warnings and informations of the behavior for

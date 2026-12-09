@@ -104,11 +104,13 @@ func canonicalText(d *model.Domain, v any) string {
 }
 
 // KeyText returns the key predicate of an entity, such as ('C1') or
-// (A='x',B=1), for URLs.
+// (A='x',B=1), for URL paths, in escaped form: every byte of a value that
+// is not allowed unescaped is percent-encoded, while the quotes of text
+// values stay raw, so ParsePath reads the predicate back.
 func KeyText(t *EntityType, row map[string]any) string {
 	var parts []string
 	for _, k := range t.Key {
-		lit := literalText(k.Domain, row[k.Field.Name])
+		lit := escapeKeyLiteral(literalText(k.Domain, row[k.Field.Name]))
 		if len(t.Key) == 1 {
 			return "(" + lit + ")"
 		}
@@ -117,7 +119,8 @@ func KeyText(t *EntityType, row map[string]any) string {
 	return "(" + strings.Join(parts, ",") + ")"
 }
 
-// literalText writes a value as literal of a URL.
+// literalText writes a value as literal of a URL, unescaped; KeyText
+// escapes it.
 func literalText(d *model.Domain, v any) string {
 	text := canonicalText(d, v)
 	switch d.Type {
@@ -125,6 +128,27 @@ func literalText(d *model.Domain, v any) string {
 		return "'" + strings.ReplaceAll(text, "'", "''") + "'"
 	}
 	return text
+}
+
+// escapeKeyLiteral percent-encodes a literal for a URL path. Letters,
+// digits, -._~: and the single quote stay raw; every other byte is written
+// as %XX in upper-case hex.
+func escapeKeyLiteral(s string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9',
+			c == '-', c == '.', c == '_', c == '~', c == ':', c == '\'':
+			b.WriteByte(c)
+		default:
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		}
+	}
+	return b.String()
 }
 
 // Entity writes the properties of an entity in their order, those of sel

@@ -200,7 +200,7 @@ func (sr *serviceRequest) contextOf(r *http.Request, path *odata.Path, query *od
 		if path.Nav.Target != nil {
 			target = path.Nav.Target.Name
 		} else {
-			target = sr.resourceBase(r, path)
+			target = sr.resourceBase(path)
 		}
 	}
 	var proj []string
@@ -220,32 +220,13 @@ func (sr *serviceRequest) contextOf(r *http.Request, path *odata.Path, query *od
 }
 
 // resourceBase returns the path of a contained navigation for context
-// URLs, such as Companies('C1')/TRDEMOOTTO_COMPANY_CHANNELS.
-func (sr *serviceRequest) resourceBase(r *http.Request, path *odata.Path) string {
-	segs := odataSegments(sr.resource)
-	if len(segs) >= 2 {
-		nav, _, _ := strings.Cut(segs[1], "(")
-		return segs[0] + "/" + nav
+// URLs and locations, such as Companies('C1')/TRDEMOOTTO_COMPANY_CHANNELS,
+// with the canonical key of the parent in escaped form.
+func (sr *serviceRequest) resourceBase(path *odata.Path) string {
+	if path.Nav == nil || path.Key == nil {
+		return path.Set.Name
 	}
-	return path.Set.Name
-}
-
-// odataSegments splits a resource path at slashes outside quotes.
-func odataSegments(resource string) []string {
-	var out []string
-	start, quoted := 0, false
-	for i := 0; i < len(resource); i++ {
-		switch resource[i] {
-		case '\'':
-			quoted = !quoted
-		case '/':
-			if !quoted {
-				out = append(out, resource[start:i])
-				start = i + 1
-			}
-		}
-	}
-	return append(out, resource[start:])
+	return path.Set.Name + odata.KeyText(path.Set.Type, keyOf(path.Key)) + "/" + path.Nav.Name
 }
 
 // readEntity answers with one entity, 404 when it does not exist or may
