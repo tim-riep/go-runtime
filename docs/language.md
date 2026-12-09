@@ -1186,7 +1186,10 @@ var order = transform xml using /TRDEMOFIN/ORDER_IMPORT into /TRDEMOFIN/ORDER
   or simple type, which the kernel writes in the canonical XML format below.
 - `parameters` sets top-level `xsl:param` elements of the stylesheet; each must be declared
   there, and required ones must be given. Values are of simple types and are passed in
-  their text form; `null` leaves the default of the stylesheet.
+  their text form; `null` leaves the default of the stylesheet. Parameters are passed
+  unchanged; they are not part of the source document.
+- A source value with a text that XML 1.0 cannot hold raises `/RT/CONVERSION_ERROR` before
+  the stylesheet runs (see the canonical XML format below).
 - The result is a `STRING`; `into BYTES` gives bytes, and `into T` reads the result in the
   canonical format into a value of `T`.
 - The transformation belongs to the own package or a required one. `transform` raises the
@@ -1403,6 +1406,12 @@ var saved = report.SAVE()
 - `DEC` has all digits of its scale, `DATE` is `2026-11-07`, `TIMESTAMP`
   `2026-11-07T10:30:00.000000Z`, `BOOL` `true` or `false`, `UUID` lower-case hex, `BYTES`
   base64, and enum constants are their fixed value.
+- Text keeps every character. Tab, LF and CR are written as `&#x9;`, `&#xA;` and `&#xD;`.
+  XML 1.0 cannot hold U+0001-U+0008, U+000B, U+000C, U+000E-U+001F, U+FFFE and U+FFFF. If
+  a string or enum value anywhere in the source (field, extension field, array item, map
+  key or value) contains one, `transform` raises the runtime exception
+  `/RT/CONVERSION_ERROR` with the element path (e.g. `/value/ITEMS/item[2]/TEXT`) and the
+  code point, and the stylesheet does not run. No character is replaced or dropped.
 
 ## Handlers of http services
 

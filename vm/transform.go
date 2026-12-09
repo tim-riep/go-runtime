@@ -65,7 +65,11 @@ func (m *Machine) transform(p *Program, tr *Transform, src Value, params []Value
 	var data []byte
 	switch {
 	case !tr.SourceXML:
-		data = m.EncodeXML(p, tr.Source, src)
+		var encErr error
+		data, encErr = m.EncodeXML(p, tr.Source, src)
+		if encErr != nil {
+			return Value{}, m.fail("/RT/CONVERSION_ERROR", "the source of transform %s cannot be written as XML: %v", tr.Name, encErr), nil
+		}
 	case p.Types[tr.Source].Kind == TBytes:
 		data, _ = src.R.([]byte)
 	default:
@@ -74,6 +78,10 @@ func (m *Machine) transform(p *Program, tr *Transform, src Value, params []Value
 	if int64(len(data)) > m.opts.MaxNativeInput {
 		return Value{}, m.fail("/RT/INPUT_TOO_LARGE", "the source of transform %s has %d bytes, more than the limit of %d", tr.Name, len(data), m.opts.MaxNativeInput), nil
 	}
+	// Parameters are not part of the source document. The engine keeps them
+	// as exact strings, and a text-output stylesheet may legitimately use
+	// any character, so they are passed unchanged; serializing them into an
+	// XML result is the engine's job.
 	values := map[string]string{}
 	for i, v := range params {
 		if v.IsNull() {

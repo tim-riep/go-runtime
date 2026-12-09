@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	. "github.com/tim-riep/go-runtime/lang/bytecode"
 	"github.com/tim-riep/go-runtime/lang/dec"
@@ -43,6 +44,12 @@ import (
 // digits of its scale, DATE is YYYY-MM-DD, TIMESTAMP YYYY-MM-DDThh:mm:ss
 // with six fraction digits and Z, BOOL true or false, UUID lower-case
 // hex, BYTES base64 and enum constants their fixed value.
+//
+// Text keeps every character: tab, LF and CR are written as the character
+// references &#x9;, &#xA; and &#xD;. A text with a character that XML 1.0
+// cannot hold (U+0001-U+0008, U+000B, U+000C, U+000E-U+001F, U+FFFE,
+// U+FFFF) cannot be written; EncodeXML reports it, and nothing is ever
+// replaced or dropped.
 
 const xsiNamespace = "http://www.w3.org/2001/XMLSchema-instance"
 
@@ -57,61 +64,148 @@ func xmlName(field string) string {
 	return strings.ReplaceAll(strings.TrimPrefix(field, "/"), "/", ".")
 }
 
-// EncodeXML writes a value of type t in the canonical XML format.
-func (m *Machine) EncodeXML(p *Program, t int, v Value) []byte {
+// EncodeXML writes a value of type t in the canonical XML format. The only
+// error is a text with a character that XML 1.0 cannot hold; it names the
+// element path and the code point, and nothing is replaced.
+func (m *Machine) EncodeXML(p *Program, t int, v Value) ([]byte, error) {
 	var b bytes.Buffer
 	d := &p.Types[t]
 	b.WriteString(`<value xmlns:xsi="` + xsiNamespace + `"`)
 	if d.Kind == TStruct {
 		b.WriteString(` type="` + d.Name + `"`)
 	}
-	m.writeXMLContent(&b, p, t, v, "value", true)
-	return b.Bytes()
+	if e := m.writeXMLContent(&b, p, t, v, "value", true); e != nil {
+		e.path = append(e.path, "value")
+		return nil, e
+	}
+	return b.Bytes(), nil
+}
+
+// xmlCharError reports a text that XML 1.0 cannot hold. path holds the
+// element names from the innermost outwards; callers append their part
+// while unwinding, so the normal path builds no path strings.
+type xmlCharError struct {
+	path    []string
+	r       rune
+	invalid bool
+}
+
+func (e *xmlCharError) Error() string {
+	var sb strings.Builder
+	for i := len(e.path) - 1; i >= 0; i-- {
+		sb.WriteString("/" + e.path[i])
+	}
+	if e.invalid {
+		return sb.String() + " contains a byte that is no valid UTF-8"
+	}
+	return fmt.Sprintf("%s contains %U, a character that XML 1.0 cannot hold", sb.String(), e.r)
+}
+
+// xmlAllowedRune reports whether XML 1.0 allows r in text: #x9, #xA, #xD,
+// #x20-#xD7FF, #xE000-#xFFFD and #x10000-#x10FFFF.
+func xmlAllowedRune(r rune) bool {
+	switch {
+	case r == 0x9 || r == 0xA || r == 0xD:
+		return true
+	case r >= 0x20 && r <= 0xD7FF:
+		return true
+	case r >= 0xE000 && r <= 0xFFFD:
+		return true
+	case r >= 0x10000 && r <= 0x10FFFF:
+		return true
+	}
+	return false
+}
+
+// xmlForbidden returns the first rune of s that XML 1.0 does not allow.
+// Invalid UTF-8 is reported as utf8.RuneError; a genuine U+FFFD is allowed.
+func xmlForbidden(s string) (rune, bool) {
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c >= 0x20 || c == '\t' || c == '\n' || c == '\r' {
+				i++
+				continue
+			}
+			return rune(c), true
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			return r, true
+		}
+		if !xmlAllowedRune(r) {
+			return r, true
+		}
+		i += size
+	}
+	return 0, false
 }
 
 // writeXMLContent writes the attributes rest, content and end tag of an
-// element whose start tag "<name" is written already.
-func (m *Machine) writeXMLContent(b *bytes.Buffer, p *Program, t int, v Value, name string, open bool) {
+// element whose start tag "<name" is written already. It reports a text
+// that XML 1.0 cannot hold; the path then starts below this element.
+func (m *Machine) writeXMLContent(b *bytes.Buffer, p *Program, t int, v Value, name string, open bool) *xmlCharError {
 	d := &p.Types[t]
 	if !open {
 		b.WriteString("<" + name)
 	}
 	if v.IsNull() {
 		b.WriteString(` xsi:nil="true"/>`)
-		return
+		return nil
 	}
 	switch d.Kind {
 	case TStruct:
 		r := v.record()
 		b.WriteString(">")
 		for _, f := range r.Layout.Fields {
-			m.writeXMLContent(b, p, f.Type, m.getField(r, f), xmlName(f.Name), false)
+			n := xmlName(f.Name)
+			if e := m.writeXMLContent(b, p, f.Type, m.getField(r, f), n, false); e != nil {
+				e.path = append(e.path, n)
+				return e
+			}
 		}
 	case TArray:
 		a := v.array()
 		b.WriteString(">")
 		for i := range a.Len() {
-			m.writeXMLContent(b, p, d.Elem, a.Get(i), "item", false)
+			if e := m.writeXMLContent(b, p, d.Elem, a.Get(i), "item", false); e != nil {
+				e.path = append(e.path, "item["+strconv.Itoa(i+1)+"]")
+				return e
+			}
 		}
 	case TMap:
 		mp := v.mapv()
 		b.WriteString(">")
 		for i := range mp.Keys {
 			b.WriteString("<entry>")
-			m.writeXMLContent(b, p, d.Key, mp.Keys[i], "key", false)
-			m.writeXMLContent(b, p, d.Elem, mp.Vals[i], "value", false)
+			if e := m.writeXMLContent(b, p, d.Key, mp.Keys[i], "key", false); e != nil {
+				e.path = append(e.path, "key", "entry["+strconv.Itoa(i+1)+"]")
+				return e
+			}
+			if e := m.writeXMLContent(b, p, d.Elem, mp.Vals[i], "value", false); e != nil {
+				e.path = append(e.path, "value", "entry["+strconv.Itoa(i+1)+"]")
+				return e
+			}
 			b.WriteString("</entry>")
 		}
 	default:
 		text := m.xmlText(p, d, v)
+		if r, bad := xmlForbidden(text); bad {
+			invalid := r == utf8.RuneError
+			return &xmlCharError{r: r, invalid: invalid}
+		}
 		if text == "" {
 			b.WriteString("/>")
-			return
+			return nil
 		}
 		b.WriteString(">")
+		// The text was checked above, so EscapeText never reaches its
+		// U+FFFD replacement; for allowed runes it writes &#34; &#39;
+		// &amp; &lt; &gt; &#x9; &#xA; &#xD; and keeps all else.
 		_ = xml.EscapeText(b, []byte(text))
 	}
 	b.WriteString("</" + name + ">")
+	return nil
 }
 
 // xmlText returns the text form of a simple value.

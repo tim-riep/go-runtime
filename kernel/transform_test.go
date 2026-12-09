@@ -198,3 +198,55 @@ func strconvQuote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
+
+// TestTransformForbiddenCharacters checks that a source text with a
+// character XML 1.0 cannot hold raises /RT/CONVERSION_ERROR with the
+// element path and the code point instead of being changed, and that tab,
+// LF and CR round-trip unchanged.
+func TestTransformForbiddenCharacters(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		ctx := context.Background()
+		initialized(t, k)
+		if _, err := k.Install(ctx, []*model.Package{testutil.Example(t, "TRDEMOFIN")}, kernel.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.Tenants().Create(ctx, "ACME", model.None[string]()); err != nil {
+			t.Fatal(err)
+		}
+		const R = "/TRDEMOFIN/INVOICE_RENDERER"
+		withNote := func(note string) string {
+			return strings.Replace(invoice, `"NOTE":""`, `"NOTE":"`+note+`"`, 1)
+		}
+		cases := []struct {
+			method, in string
+			parts      []string
+		}{
+			{"AS_XML", withNote(`a\u0001b`), []string{"/value/NOTE", "U+0001"}},
+			{"ROUNDTRIP", withNote(`a\u0001b`), []string{"/value/NOTE", "U+0001"}},
+			{"ROUNDTRIP", strings.Replace(invoice, `"TEXT":"Travel"`, `"TEXT":"Tr\u000bavel"`, 1), []string{"/value/ITEMS/item[2]/TEXT", "U+000B"}},
+			{"ROUNDTRIP", withNote(`￾`), []string{"/value/NOTE", "U+FFFE"}},
+		}
+		for _, c := range cases {
+			out, err := call(k, kernel.ExecOptions{Tenant: "ACME"}, R, c.method, c.in)
+			if exceptionClass(err) != "/RT/CONVERSION_ERROR" {
+				t.Errorf("%s(%s) = %s, %v; want /RT/CONVERSION_ERROR", c.method, c.in, out, err)
+				continue
+			}
+			for _, part := range c.parts {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("%s(%s): %q lacks %s", c.method, c.in, err.Error(), part)
+				}
+			}
+		}
+
+		round := mustCall(t, k, "ACME", R, "ROUNDTRIP", withNote(`tab\tline\ncr\r`))
+		var got struct{ NOTE *string }
+		if err := json.Unmarshal([]byte(round), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.NOTE == nil || *got.NOTE != "tab\tline\ncr\r" {
+			t.Errorf("ROUNDTRIP = %s", round)
+		}
+	})
+}
