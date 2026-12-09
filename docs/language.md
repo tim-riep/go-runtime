@@ -1363,7 +1363,8 @@ var saved = report.SAVE()
 - `TEXT`, `INTEGER`, `DECIMAL` (`DEC(38,15)`), `DATE`, `TIMESTAMP` and `BOOL` read a cell
   with the rules of the value mapping above and return `null` for an empty cell. A value
   of another kind raises `/TRBASE/XLSX_TYPE_MISMATCH` with `SHEET`, `CELL`, `RAW` and
-  `EXPECTED`, never `null`. `KIND` gives `/TRBASE/XLSX_CELL_KIND` (`EMPTY`, `TEXT`,
+  `EXPECTED`, never `null`; so does a date or timestamp outside of the years 0001 to 9999,
+  for timestamps in UTC. `KIND` gives `/TRBASE/XLSX_CELL_KIND` (`EMPTY`, `TEXT`,
   `NUMBER`, `BOOL`, `DATE`, `FORMULA`, `ERROR`), `RAW` the stored value and `FORMULA` the
   formula.
 - `SET_TEXT`, `SET_INTEGER`, `SET_DECIMAL`, `SET_DATE`, `SET_TIMESTAMP`, `SET_BOOL`,

@@ -44,6 +44,30 @@ public class /TRXLSX/WORKBOOKS
     end
   end
 
+  # Writes a text into a cell and reads it back as date or timestamp, or
+  # tells which mismatch it raised.
+  public static method TEXT_AS(text: STRING, timestamp: BOOL) returns STRING raises /TRBASE/XLSX_ERROR
+    var book = /TRBASE/XLSX_WORKBOOK.CREATE()
+    book.ADD_SHEET("Dates")
+    book.SET_TEXT("Dates", "B2", text)
+    try
+      if timestamp
+        var ts = book.TIMESTAMP("Dates", "B2")
+        if ts is null
+          return "null"
+        end
+        return "{timestamp}"
+      end
+      var date = book.DATE("Dates", "B2")
+      if date is null
+        return "null"
+      end
+      return "{date}"
+    catch e: /TRBASE/XLSX_TYPE_MISMATCH
+      return "mismatch {e.SHEET} {e.CELL} {e.RAW default "<null>"} {e.EXPECTED}"
+    end
+  end
+
   # The kind of a cell.
   public static method KIND(data: BYTES, sheet: STRING, cell: STRING) returns /TRBASE/XLSX_CELL_KIND raises /TRBASE/XLSX_ERROR
     return /TRBASE/XLSX_WORKBOOK.OPEN(data).KIND(sheet, cell)

@@ -23,6 +23,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -68,6 +69,21 @@ func TestWorkbooks(t *testing.T) {
 		} {
 			if got := mustCall(t, k, "", W, "DECIMAL", b64(prices), js(c.sheet), js(c.cell)); got != js(c.want) {
 				t.Errorf("DECIMAL(%s, %s) = %s, want %q", c.sheet, c.cell, got, c.want)
+			}
+		}
+		// Text cells with a date outside of the years 0001 to 9999, also in
+		// UTC, are a mismatch of the cell.
+		for _, c := range []struct {
+			text      string
+			timestamp bool
+			want      string
+		}{
+			{"0000-01-01", false, "mismatch Dates B2 0000-01-01 date"},
+			{"9999-12-31T23:00:00-05:00", true, "mismatch Dates B2 9999-12-31T23:00:00-05:00 timestamp"},
+			{"9999-12-31", false, "9999-12-31"},
+		} {
+			if got := mustCall(t, k, "", W, "TEXT_AS", js(c.text), strconv.FormatBool(c.timestamp)); got != js(c.want) {
+				t.Errorf("TEXT_AS(%s, %v) = %s, want %q", c.text, c.timestamp, got, c.want)
 			}
 		}
 		if got := mustCall(t, k, "", W, "KIND", b64(prices), `"Prices"`, `"D3"`); got != `"DATE"` {

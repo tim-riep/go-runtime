@@ -15,6 +15,7 @@
 package xlsx
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +128,41 @@ func TestCellValues(t *testing.T) {
 	}
 	if ts, ok, err := (Cell{Type: "s", Raw: "2026-11-08T10:00:00+01:00", HasValue: true}).TimestampValue(false); !ok || err != nil || ts.Hour() != 9 {
 		t.Errorf("timestamp text: %v %v", ts, err)
+	}
+}
+
+// TestDatesOutsideYears rejects dates and timestamps outside of the years
+// 0001 to 9999 as a mismatch of the cell, also in UTC and in the 1904
+// date system.
+func TestDatesOutsideYears(t *testing.T) {
+	for _, c := range []struct {
+		cell      Cell
+		date1904  bool
+		timestamp bool
+	}{
+		{Cell{Type: "s", Raw: "0000-01-01", HasValue: true}, false, false},
+		{Cell{Type: "s", Raw: "0000-12-31T00:00:00Z", HasValue: true}, false, false},
+		{Cell{Type: "s", Raw: "0000-12-31T23:00:00Z", HasValue: true}, false, true},
+		{Cell{Type: "s", Raw: "9999-12-31T23:00:00-05:00", HasValue: true}, false, true},
+		{Cell{Type: "s", Raw: "0001-01-01T00:30:00+01:00", HasValue: true}, false, true},
+		{Cell{Raw: "2958000", HasValue: true}, true, false},
+		{Cell{Raw: "2958000.5", HasValue: true}, true, true},
+	} {
+		var err error
+		if c.timestamp {
+			_, _, err = c.cell.TimestampValue(c.date1904)
+		} else {
+			_, _, err = c.cell.DateValue(c.date1904)
+		}
+		var m *Mismatch
+		if !errors.As(err, &m) || m.Raw != c.cell.Raw {
+			t.Errorf("%q (1904 %v, timestamp %v): %v", c.cell.Raw, c.date1904, c.timestamp, err)
+		}
+	}
+	if d, ok, err := (Cell{Type: "s", Raw: "9999-12-31", HasValue: true}).DateValue(false); !ok || err != nil || d.Year() != 9999 {
+		t.Errorf("last date: %v %v", d, err)
+	}
+	if ts, ok, err := (Cell{Type: "s", Raw: "0001-01-01T00:00:00Z", HasValue: true}).TimestampValue(false); !ok || err != nil || ts.Year() != 1 {
+		t.Errorf("first timestamp: %v %v", ts, err)
 	}
 }

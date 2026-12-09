@@ -27,6 +27,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tim-riep/go-runtime/model"
 )
 
 // Kind is the kind of a cell.
@@ -186,10 +188,14 @@ func (c Cell) DateValue(date1904 bool) (time.Time, bool, error) {
 		return time.Time{}, false, err
 	}
 	if c.text() || c.Type == "d" {
-		if t, err := time.Parse("2006-01-02", strings.TrimSpace(c.Raw)); err == nil {
-			return t, true, nil
+		t, err := time.Parse("2006-01-02", strings.TrimSpace(c.Raw))
+		if err != nil {
+			t, err = parseTimestamp(c.Raw)
 		}
-		if t, err := parseTimestamp(c.Raw); err == nil && t.Equal(t.Truncate(24*time.Hour)) {
+		if err == nil && t.Equal(t.Truncate(24*time.Hour)) {
+			if err := model.CheckYear(t); err != nil {
+				return time.Time{}, false, mismatch(c, "date", "%v", err)
+			}
 			return t, true, nil
 		}
 		return time.Time{}, false, mismatch(c, "date", "the text is no date YYYY-MM-DD")
@@ -199,6 +205,9 @@ func (c Cell) DateValue(date1904 bool) (time.Time, bool, error) {
 	}
 	t, err := FromSerial(c.Raw, date1904)
 	if err != nil {
+		return time.Time{}, false, mismatch(c, "date", "%v", err)
+	}
+	if err := model.CheckYear(t); err != nil {
 		return time.Time{}, false, mismatch(c, "date", "%v", err)
 	}
 	if !t.Equal(t.Truncate(24 * time.Hour)) {
@@ -219,6 +228,9 @@ func (c Cell) TimestampValue(date1904 bool) (time.Time, bool, error) {
 		if err != nil {
 			return time.Time{}, false, mismatch(c, "timestamp", "the text is no ISO 8601 time")
 		}
+		if err := model.CheckYear(t); err != nil {
+			return time.Time{}, false, mismatch(c, "timestamp", "%v in UTC", err)
+		}
 		return t, true, nil
 	}
 	if c.Type == "b" {
@@ -226,6 +238,9 @@ func (c Cell) TimestampValue(date1904 bool) (time.Time, bool, error) {
 	}
 	t, err := FromSerial(c.Raw, date1904)
 	if err != nil {
+		return time.Time{}, false, mismatch(c, "timestamp", "%v", err)
+	}
+	if err := model.CheckYear(t); err != nil {
 		return time.Time{}, false, mismatch(c, "timestamp", "%v", err)
 	}
 	return t, true, nil
