@@ -337,10 +337,10 @@ func slicesSorted(m map[string]model.FieldProperties) []string {
 // saveOperation names the operation of an instance in the result of a
 // save.
 func saveOperation(in *instance) string {
-	switch in.state {
-	case stateCreated:
+	switch {
+	case in.state == stateCreated || in.recreated:
 		return "create"
-	case stateDeleted:
+	case in.state == stateDeleted:
 		return "delete"
 	}
 	return "update"
@@ -408,7 +408,7 @@ func (b *entityBuffer) write(ctx context.Context, r *result) (map[*instance]map[
 		}
 	}
 	for _, in := range updates {
-		values := b.stamped(in, now, user, false)
+		values := b.stamped(in, now, user, in.recreated)
 		written[in] = values
 		n, err := b.exec(ctx, in, "update", values)
 		switch {
@@ -456,7 +456,14 @@ func (b *entityBuffer) stamped(in *instance, now any, user any, created bool) ma
 		case model.UUID:
 			out[f] = newUUID()
 		case model.Int8:
-			n, _ := in.values[f].(int64)
+			// A recreated instance continues from the ETag read, not
+			// from its fresh values, so that an old ETag cannot match
+			// again.
+			base := in.values[f]
+			if in.recreated {
+				base = in.etag
+			}
+			n, _ := base.(int64)
 			out[f] = n + 1
 		}
 		in.changed[f] = true

@@ -74,6 +74,10 @@ type instance struct {
 	// preliminary tells that the late key fields have preliminary values
 	// until the save sequence gives them.
 	preliminary bool
+	// recreated tells that the instance was deleted and created again
+	// with the same key since it was read: it is a new instance whose row
+	// the save updates.
+	recreated bool
 }
 
 // entityBuffer is the transaction buffer of the business objects of an
@@ -498,6 +502,7 @@ func (b *entityBuffer) Modify(ctx context.Context, req vm.ModifyRequest) (*vm.En
 	links := map[string]*instance{}
 	intos := make([]any, len(req.Steps))
 	var touched []*instance
+	seen := map[*instance]bool{}
 	for i, st := range req.Steps {
 		e := bo.Entity(st.Entity)
 		if e == nil {
@@ -521,7 +526,14 @@ func (b *entityBuffer) Modify(ctx context.Context, req vm.ModifyRequest) (*vm.En
 		if err != nil {
 			return nil, nil, err
 		}
-		touched = append(touched, done...)
+		// An instance touched by several steps triggers determinations
+		// once.
+		for _, in := range done {
+			if !seen[in] {
+				seen[in] = true
+				touched = append(touched, in)
+			}
+		}
 	}
 	if err := b.determine(ctx, req.Behavior, model.WhenModify, touched, r); err != nil {
 		return nil, nil, err
@@ -608,13 +620,16 @@ func (b *entityBuffer) create(ctx context.Context, bo *model.BusinessObject, e *
 		}
 		var in *instance
 		if existing != nil && existing.state == stateDeleted {
+			// Deleted and created again: a new instance with the
+			// operations of a creation, whose row the save updates.
 			in = existing
-			in.values, in.state = values, stateUpdated
+			in.values, in.state, in.recreated = values, stateUpdated, true
 			for _, c := range b.columns(e.Table) {
 				in.changed[c.Name] = true
 			}
-			in.ops[model.OperationUpdate] = true
-			in.recentOps[model.OperationUpdate] = true
+			in.ops = map[model.EntityOperation]bool{model.OperationCreate: true}
+			clear(in.recentOps)
+			in.recentOps[model.OperationCreate] = true
 		} else {
 			in = b.add(bo, e, values, stateCreated)
 			in.preliminary = preliminary
@@ -670,7 +685,7 @@ func (b *entityBuffer) update(ctx context.Context, bo *model.BusinessObject, e *
 		}
 		// A new instance stays a creation for the save; on modify the
 		// statement updated it.
-		if in.state != stateCreated {
+		if in.state != stateCreated && !in.recreated {
 			in.ops[model.OperationUpdate] = true
 		}
 		in.recentOps[model.OperationUpdate] = true
@@ -738,6 +753,13 @@ func (b *entityBuffer) remove(ctx context.Context, bo *model.BusinessObject, in 
 		return out, nil
 	}
 	in.state = stateDeleted
+	if in.recreated {
+		// Deleting a recreated instance leaves the deletion of the
+		// instance read.
+		in.recreated = false
+		in.ops = map[model.EntityOperation]bool{}
+		clear(in.recentOps)
+	}
 	in.ops[model.OperationDelete] = true
 	in.recentOps[model.OperationDelete] = true
 	return append(out, in), nil

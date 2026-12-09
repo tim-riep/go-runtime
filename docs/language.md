@@ -753,7 +753,11 @@ commit business objects result saved
   instances keep their preliminary keys. `CREATED` of the result of the save holds the final
   keys of late numbering with their `LINK`; a failed save gives none. Updates and deletions of
   entities with ETag fail with `ETAG` when another execution changed the row since it was
-  read. When anything fails nothing is written and the buffer stays; without `result` that
+  read. An instance deleted and created again with the same key before the save is a new
+  instance: the save stamps its administrative created fields, gives it a new ETag and runs
+  the determinations and validations of `create`, not those of `update` or `delete`; its row
+  is updated and still checked against the ETag read, and its failures name the operation
+  `create`. When anything fails nothing is written and the buffer stays; without `result` that
   raises `/RT/SAVE_FAILED`. `rollback business objects` drops the buffer and rolls back the
   default session.
 - `commit` of the default session raises `/RT/SESSION_ERROR` while the buffer has changes;
