@@ -549,7 +549,12 @@ end
   domain of the field, e.g. an INT8 value beyond the range of an INT4 field or a decimal with
   more places than the field, compares by its value, the same on every database. Two number
   fields compare by their value as well, also when their scales differ, e.g. an INT4 field
-  with a DEC(18,2) field or DEC fields with different decimals.
+  with a DEC(18,2) field or DEC fields with different decimals. Text fields never hold the
+  character U+0000, so a text with it compares by that rule: `=` holds for no row, `<>` for
+  every value that is not null, `<`, `<=`, `>` and `>=` compare with the text before the
+  U+0000 (`< x` and `<= x` as `<=`, `> x` and `>= x` as `>`), `in` leaves it out, and a key
+  of a business object with it finds no instance (`NOT_FOUND`). Writing it raises
+  `/RT/CHECK_VIOLATION`.
 - `authorized` in `where` keeps the rows whose fields the user is authorized for (see
   Authorization checks). Upper-case names are fields of the table, of `STRING` or integer
   types; other values come from the code, and `any` leaves a field out:

@@ -112,3 +112,9 @@ func TestFixedValueNames(t *testing.T) {
 	d.Values[2].Name = model.Some("ACTIVE")
 	expect(t, e.schema(t), rterr.CodeFixedValue, `fixed values "ACTIVE" and "CLOSED" have the same name ACTIVE in code`)
 }
+
+func TestDefaultWithNul(t *testing.T) {
+	e := load(t)
+	tableOf(e.fin, "/TRDEMOFIN/COUNTRIES").Fields[2].DefaultJSON = json.RawMessage(`"E\u0000"`)
+	expect(t, e.schema(t), rterr.CodeDefault, "U+0000")
+}

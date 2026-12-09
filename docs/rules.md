@@ -102,6 +102,10 @@ validation, repository, database, Go API, JSON and CLI and never converts one in
   `null` on a `notNull` field is invalid.
 - CHAR(n) is `VARCHAR(n)` in PostgreSQL and a length check in SQLite: values are neither
   padded nor trimmed, trailing spaces are kept.
+- CHAR and STRING values cannot contain the character U+0000, on every database: writing one
+  raises `/RT/CHECK_VIOLATION`, and defaults and fixed values with it are invalid. A value
+  with U+0000 compared with a text field follows the rule that no stored text holds it (see
+  the language reference).
 - Text columns compare in byte order on both databases: PostgreSQL columns have the
   collation `"C"`, as SQLite and Go compare. Comparisons, `order by`, indexes and
   authorization filters therefore give the same result everywhere. Kernel version 14

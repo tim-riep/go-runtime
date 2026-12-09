@@ -122,9 +122,27 @@ func (sb *sqlBuilder) compared(column string, v any) (string, error) {
 	}
 	enc, err := sb.d.Encode(d, v)
 	if err != nil {
+		if _, nul := nulPrefix(d, v); nul {
+			return "", fmt.Errorf("kernel: %s.%s: a text with U+0000 cannot be compared", sb.table.Name, column)
+		}
 		enc = v
 	}
 	return sb.bind(enc), nil
+}
+
+// nulPrefix reports whether v is a text with the character U+0000 compared
+// with a CHAR or STRING column, and returns the text before the first
+// U+0000. No stored text holds U+0000, since Canonical rejects it.
+func nulPrefix(d *model.Domain, v any) (string, bool) {
+	s, ok := v.(string)
+	if !ok || !d.Type.IsString() {
+		return "", false
+	}
+	i := strings.IndexByte(s, 0)
+	if i < 0 {
+		return "", false
+	}
+	return s[:i], true
 }
 
 // verdict is the outcome of fitting a comparison to the domain of a
@@ -150,7 +168,26 @@ func pow10(n int) *big.Int {
 // value the domain can hold, or a constant. op is one of =, <>, <, <=, >
 // and >=. Values that are no numbers, and columns of other types, are
 // returned unchanged with fitBound.
+//
+// A text with the character U+0000 compared with a CHAR or STRING column
+// is compared by the rule that no stored text holds U+0000: = holds for no
+// row, <> for every non-null value, and with P the text before the first
+// U+0000, < and <= become <= P, > and >= become > P. This is exact in byte
+// order, which every supported database uses for text.
 func fitComparison(d *model.Domain, op string, v any) (string, any, verdict) {
+	if p, ok := nulPrefix(d, v); ok {
+		switch op {
+		case "=":
+			return op, v, fitNever
+		case "<>":
+			return op, v, fitAlways
+		case "<", "<=":
+			return "<=", p, fitBound
+		case ">", ">=":
+			return ">", p, fitBound
+		}
+		return op, v, fitBound
+	}
 	scale := 0
 	var lo, hi *big.Int
 	switch d.Type {
@@ -238,7 +275,8 @@ func fitComparison(d *model.Domain, op string, v any) (string, any, verdict) {
 // without parentheses. A number outside the domain of the column is
 // compared by its value (see fitComparison): a comparison that holds for
 // no row is "col <> col", one that holds for every non-null value is
-// "col = col". Other values the column cannot hold are bound unchanged.
+// "col = col". A text with U+0000 follows the rule of fitComparison and is
+// never bound. Other values the column cannot hold are bound unchanged.
 func (sb *sqlBuilder) comparison(column, op string, v any) (string, error) {
 	d, err := sb.domain(column)
 	if err != nil {
@@ -257,7 +295,13 @@ func (sb *sqlBuilder) comparison(column, op string, v any) (string, error) {
 	}
 	enc, err := sb.d.Encode(d, fv)
 	if err != nil {
-		fop, enc = op, v
+		if _, nul := nulPrefix(d, v); nul {
+			// The prefix may be longer than a CHAR column holds; it is
+			// still the right bound in byte order.
+			enc = fv
+		} else {
+			fop, enc = op, v
+		}
 	}
 	return col + " " + fop + " " + sb.bind(enc), nil
 }

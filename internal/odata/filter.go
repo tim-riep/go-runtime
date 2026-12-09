@@ -142,6 +142,14 @@ func lex(s string) ([]token, *Error) {
 				}
 				b.WriteByte(s[j])
 			}
+			// Text values never hold U+0000 (PostgreSQL text cannot), so a
+			// string literal with it is rejected instead of compared. This
+			// covers every use of a literal: comparisons, in, contains,
+			// startswith, endswith, tolower and toupper, keys, $expand
+			// filters and in-memory sets alike.
+			if strings.IndexByte(b.String(), 0) >= 0 {
+				return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, fmt.Sprintf("the string at position %d contains the character U+0000, which text values cannot hold", i+1))
+			}
 			out = append(out, token{kind: "string", text: b.String(), pos: i})
 			i = j + 1
 		default:

@@ -177,6 +177,7 @@ func TestFilterErrors(t *testing.T) {
 	for _, filter := range []string{
 		"", "NAME", "NAME eq", "UNKNOWN eq 1", "NAME eq 'x", "NAME xx 'a'", "(NAME eq 'a'", "NAME eq 'a')",
 		"contains(NAME)", "QUANTITY eq 'a'", "QUANTITY gt null", "DUE_ON eq 2026-02-30", "NAME eq 'a' and", "STATUS in ()",
+		"NAME eq 'a\x00b'", "contains(NAME,'\x00')", "tolower(NAME) eq 'a\x00'", "NAME in ('a','\x00')",
 	} {
 		if x, e := odata.ParseFilter(filter, items); e == nil {
 			t.Errorf("%q accepted: %#v", filter, x)
@@ -278,6 +279,12 @@ func TestParsePath(t *testing.T) {
 		t.Errorf("empty key %+v %v", p, e)
 	}
 
+	for _, f := range []string{"NAME eq ''", "NAME eq null", "NAME ne ''"} {
+		if _, e := odata.ParseFilter(f, m.Set("Items").Type); e != nil {
+			t.Errorf("%q: %v", f, e)
+		}
+	}
+
 	cm := companyModel(t)
 	p, e = odata.ParsePath(cm, "ExchangeRates(FROM_CURRENCY='EUR',TO_CURRENCY='USD',VALID_FROM=2026-01-01)")
 	if e != nil || len(p.Key) != 3 {
@@ -293,14 +300,17 @@ func TestParsePath(t *testing.T) {
 	}
 
 	for path, status := range map[string]int{
-		"Unknown":              http.StatusNotFound,
-		"Items('I1')/Unknown":  http.StatusNotFound,
-		"Items(1)":             http.StatusBadRequest,
-		"Items('a'":            http.StatusBadRequest,
-		"Items('a')('b')":      http.StatusBadRequest,
-		"ExchangeRates('EUR')": http.StatusBadRequest,
-		"Items(UNKNOWN='I1')":  http.StatusBadRequest,
-		"Parts(not-a-uuid)":    http.StatusBadRequest,
+		"Unknown":                  http.StatusNotFound,
+		"Items('I1')/Unknown":      http.StatusNotFound,
+		"Items(1)":                 http.StatusBadRequest,
+		"Items('a'":                http.StatusBadRequest,
+		"Items('a')('b')":          http.StatusBadRequest,
+		"ExchangeRates('EUR')":     http.StatusBadRequest,
+		"Items(UNKNOWN='I1')":      http.StatusBadRequest,
+		"Parts(not-a-uuid)":        http.StatusBadRequest,
+		"Items('a%00b')":           http.StatusBadRequest,
+		"Items(ITEM_ID='a%00')":    http.StatusBadRequest,
+		"Items('I1')/Parts('%00')": http.StatusBadRequest,
 	} {
 		set := m
 		if strings.HasPrefix(path, "ExchangeRates") {

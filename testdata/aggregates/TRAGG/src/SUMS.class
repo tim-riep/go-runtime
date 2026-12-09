@@ -369,4 +369,162 @@ public class /TRAGG/SUMS
     return transform out using /TRBASE/JSON
   end
 
+  public static method NOTED(id: STRING, note: STRING?)
+    var m: /TRAGG/MEASURES
+    m.MEASURE_ID = id
+    m.NOTE = note
+    insert m
+  end
+
+  public static method RENOTE(id: STRING, note: STRING) returns INT8
+    return update /TRAGG/MEASURES set NOTE = note where MEASURE_ID = id
+  end
+
+  # TEXTS selects the measures by comparisons of text fields with x, which
+  # may contain U+0000. Each entry is a label with the ids found.
+  public static method TEXTS(x: STRING) returns STRING raises /TRBASE/XSLT_FAILED
+    var out: array of STRING = []
+    var xs: array of STRING = [x, "B"]
+    var ids = ""
+    ids = ""
+    for row in select from /TRAGG/MEASURES where MEASURE_ID = x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("MEASURE_ID=:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where MEASURE_ID <> x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("MEASURE_ID<>:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where MEASURE_ID < x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("MEASURE_ID<:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where MEASURE_ID <= x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("MEASURE_ID<=:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where MEASURE_ID > x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("MEASURE_ID>:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where MEASURE_ID >= x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("MEASURE_ID>=:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where MEASURE_ID in xs order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("MEASURE_ID in:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where not (MEASURE_ID = x) order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("not MEASURE_ID=:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where NOTE = x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("NOTE=:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where NOTE <> x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("NOTE<>:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where NOTE < x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("NOTE<:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where NOTE <= x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("NOTE<=:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where NOTE > x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("NOTE>:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where NOTE >= x order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("NOTE>=:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where NOTE in xs order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("NOTE in:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where not (NOTE = x) order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("not NOTE=:{ids}")
+    var updated = update /TRAGG/MEASURES set PIECES = 1 where MEASURE_ID = x
+    out.APPEND("updated:{updated}")
+    var deleted = delete from /TRAGG/MEASURES where NOTE = x
+    out.APPEND("deleted:{deleted}")
+    return transform out using /TRBASE/JSON
+  end
+
+  # LOCKED_READ reads a locked balance by its key and gives the number of
+  # rows found.
+  public static method LOCKED_READ(account: STRING) returns STRING
+    var key: key of /TRAGG/LOCKED
+    key.ACCOUNT = account
+    var rows = read business object /TRAGG/LOCKED
+      /TRAGG/LOCKED fields (NOTE) keys [key]
+    end
+    var n = 0
+    for row in rows
+      n = n + 1
+    end
+    return "rows:{n}"
+  end
+
+  # LOCKED_UPDATE changes the note of a locked balance by its key and gives
+  # the reason of the first failure, or ok.
+  public static method LOCKED_UPDATE(account: STRING) returns STRING
+    var row: /TRAGG/LOCKED
+    row.ACCOUNT = account
+    row.NOTE = "changed"
+    modify business object /TRAGG/LOCKED
+      update /TRAGG/LOCKED fields (NOTE) from [row]
+      result r
+    end
+    for f in r.FAILURES
+      rollback business objects
+      return "{f.REASON}"
+    end
+    return "ok"
+  end
+
+  # LOCKED_CREATE creates and saves a locked balance and gives the reason
+  # of the first failure, or ok.
+  public static method LOCKED_CREATE(account: STRING, note: STRING?) returns STRING
+    var row: new of /TRAGG/LOCKED
+    row.ACCOUNT = account
+    row.NOTE = note
+    modify business object /TRAGG/LOCKED
+      create /TRAGG/LOCKED fields (ACCOUNT, NOTE) from [row]
+      result r
+    end
+    for f in r.FAILURES
+      rollback business objects
+      return "{f.REASON}"
+    end
+    commit business objects result saved
+    for f in saved.FAILURES
+      rollback business objects
+      return "{f.REASON}"
+    end
+    return "ok"
+  end
+
 end

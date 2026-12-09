@@ -74,6 +74,9 @@ func ParsePath(m *Model, escaped string) (*Path, *Error) {
 		if err != nil {
 			return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, "the path is not escaped correctly")
 		}
+		if strings.IndexByte(u, 0) >= 0 {
+			return nil, Errorf(http.StatusBadRequest, CodeInvalidRequest, "the path contains the character U+0000")
+		}
 		segs[i] = u
 	}
 	p := &Path{}

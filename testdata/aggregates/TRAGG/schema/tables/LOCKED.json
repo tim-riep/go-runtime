@@ -4,7 +4,8 @@
   "dataClass": "configuration",
   "fields": [
     { "name": "ACCOUNT", "domain": "/TRBASE/NAME" },
-    { "name": "BALANCE", "domain": "/TRAGG/AMOUNT", "notNull": true, "default": "0.00" }
+    { "name": "BALANCE", "domain": "/TRAGG/AMOUNT", "notNull": true, "default": "0.00" },
+    { "name": "NOTE", "domain": "/TRBASE/TEXT" }
   ],
   "primaryKey": ["ACCOUNT"]
 }

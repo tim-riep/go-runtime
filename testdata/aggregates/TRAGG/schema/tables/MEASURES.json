@@ -9,7 +9,7 @@
     { "name": "BIG", "domain": "/TRBASE/COUNTER" },
     { "name": "PRICE", "domain": "/TRAGG/AMOUNT" },
     { "name": "RATE", "domain": "/TRAGG/RATE" },
-    { "name": "NOTE", "domain": "/TRBASE/NAME" }
+    { "name": "NOTE", "domain": "/TRBASE/TEXT" }
   ],
   "primaryKey": ["MEASURE_ID"]
 }

@@ -137,10 +137,16 @@ func (sb *sqlBuilder) columnCondition(column string, m *authorization.Matcher) (
 	if m.Any {
 		return col + " IS NOT NULL", nil
 	}
+	// Role validation rejects texts with U+0000; as a guard, values with it
+	// are left out, prefixes with it match nothing and range bounds with it
+	// follow the rule of fitComparison, so that it is never bound.
 	var parts []string
 	if len(m.Values) > 0 {
 		var values []any
 		for _, v := range slices.Sorted(maps.Keys(m.Values)) {
+			if hasNul(d, v) {
+				continue
+			}
 			if !integer {
 				values = append(values, v)
 			} else if n, err := strconv.ParseInt(v, 10, 64); err == nil {
@@ -155,11 +161,24 @@ func (sb *sqlBuilder) columnCondition(column string, m *authorization.Matcher) (
 		if integer {
 			lo, hi := r.Ints()
 			parts = append(parts, col+" BETWEEN "+sb.bind(lo)+" AND "+sb.bind(hi))
+		} else if hasNul(d, r.Low) || hasNul(d, r.High) {
+			lo, err := sb.comparison(column, ">=", r.Low)
+			if err != nil {
+				return "", err
+			}
+			hi, err := sb.comparison(column, "<=", r.High)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, "("+lo+" AND "+hi+")")
 		} else {
 			parts = append(parts, col+" BETWEEN "+sb.bind(r.Low)+" AND "+sb.bind(r.High))
 		}
 	}
 	for _, p := range m.Prefixes {
+		if hasNul(d, p) {
+			continue
+		}
 		parts = append(parts, sb.d.HasPrefix(column, integer, p, sb.bind))
 	}
 	switch len(parts) {
@@ -169,6 +188,12 @@ func (sb *sqlBuilder) columnCondition(column string, m *authorization.Matcher) (
 		return parts[0], nil
 	}
 	return "(" + strings.Join(parts, " OR ") + ")", nil
+}
+
+// hasNul reports whether v is a text with U+0000 for a text column.
+func hasNul(d *model.Domain, v string) bool {
+	_, nul := nulPrefix(d, v)
+	return nul
 }
 
 // filterText returns the canonical text of a value of the code, as the

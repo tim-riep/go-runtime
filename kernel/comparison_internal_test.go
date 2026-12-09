@@ -26,6 +26,8 @@ func TestFitComparison(t *testing.T) {
 	dec32 := &model.Domain{Type: model.Dec, Length: 3, Decimals: 2}
 	int4 := &model.Domain{Type: model.Int4}
 	int8 := &model.Domain{Type: model.Int8}
+	char2 := &model.Domain{Type: model.Char, Length: 2}
+	str := &model.Domain{Type: model.String}
 	for _, c := range []struct {
 		d    *model.Domain
 		op   string
@@ -79,6 +81,19 @@ func TestFitComparison(t *testing.T) {
 		{&model.Domain{Type: model.Char, Length: 2}, "=", "abc", "= abc"},
 		{&model.Domain{Type: model.String}, "<", "10.505", "< 10.505"},
 		{&model.Domain{Type: model.Date}, "<", "2026-13-01", "< 2026-13-01"},
+		// No stored text holds U+0000; ordering uses the text before it.
+		{str, "=", "a\x00b", "never"},
+		{str, "<>", "a\x00b", "always"},
+		{str, "<", "a\x00b", "<= a"},
+		{str, "<=", "a\x00b", "<= a"},
+		{str, ">", "a\x00b", "> a"},
+		{str, ">=", "a\x00b", "> a"},
+		{str, "<", "\x00", "<= "},
+		{str, ">=", "\x00", "> "},
+		{char2, "=", "a\x00", "never"},
+		{char2, "<", "abc\x00", "<= abc"},
+		{int4, "<", "1\x00", "< 1\x00"},
+		{str, "<", "b", "< b"},
 	} {
 		op, v, vd := fitComparison(c.d, c.op, c.v)
 		got := fmt.Sprintf("%s %v", op, v)

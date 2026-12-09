@@ -119,6 +119,9 @@ language given; English is mandatory. Lengths in characters: `short` 10, `medium
 | UUID | UUID | UUID | TEXT in lower case, format check |
 | BLOB | binary data | BYTEA | BLOB |
 
+CHAR and STRING values cannot contain the character U+0000; defaults and fixed values with it
+are invalid.
+
 On SQLite, the only key column of a table whose type is stored as INTEGER (INT4, INT8,
 DEC(p,s), BOOL) is declared `INT` instead. Only the exact type name `INTEGER` makes such a
 column the alias of the rowid, and SQLite would then number a null key instead of rejecting

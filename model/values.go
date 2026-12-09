@@ -49,6 +49,10 @@ func CheckYear(t time.Time) error {
 	return nil
 }
 
+// ErrNulInText is returned by Canonical for a CHAR or STRING value that
+// contains the character U+0000.
+var ErrNulInText = errors.New("value contains the character U+0000, which text fields cannot hold")
+
 var (
 	decimalPattern = regexp.MustCompile(`^([+-]?)([0-9]+)(?:\.([0-9]+))?$`)
 	uuidPattern    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -97,8 +101,16 @@ func (d *Domain) ParseJSON(raw json.RawMessage) (string, error) {
 }
 
 // Canonical validates s against the domain's type and returns its canonical
-// text form. It does not check fixed values.
+// text form. It does not check fixed values. CHAR and STRING values cannot
+// contain the character U+0000: PostgreSQL text cannot hold it, so it is
+// rejected on every database.
 func (d *Domain) Canonical(s string) (string, error) {
+	switch d.Type {
+	case Char, String:
+		if strings.IndexByte(s, 0) >= 0 {
+			return "", ErrNulInText
+		}
+	}
 	switch d.Type {
 	case Char:
 		if n := utf8.RuneCountInString(s); n > d.Length {

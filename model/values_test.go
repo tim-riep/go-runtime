@@ -14,7 +14,10 @@
 
 package model
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCanonical(t *testing.T) {
 	cases := []struct {
@@ -25,6 +28,11 @@ func TestCanonical(t *testing.T) {
 	}{
 		{Domain{Type: Char, Length: 3}, "äöü", "äöü", true},
 		{Domain{Type: Char, Length: 3}, "abcd", "", false},
+		{Domain{Type: Char, Length: 5}, "a\x00b", "", false},
+		{Domain{Type: Char, Length: 1}, "\x00", "", false},
+		{Domain{Type: String}, "\x00", "", false},
+		{Domain{Type: String}, "", "", true},
+		{Domain{Type: Char, Length: 3}, "", "", true},
 		{Domain{Type: Int4}, "2147483648", "", false},
 		{Domain{Type: Int8}, "-0042", "-42", true},
 		{Domain{Type: Dec, Length: 5, Decimals: 2}, "12.3", "12.30", true},
@@ -54,6 +62,19 @@ func TestCanonical(t *testing.T) {
 		if (err == nil) != c.ok || got != c.want {
 			t.Errorf("%s %q: got %q, %v", c.d.TypeString(), c.in, got, err)
 		}
+	}
+}
+
+func TestCanonicalRejectsNul(t *testing.T) {
+	for _, d := range []Domain{{Type: Char, Length: 5}, {Type: String}} {
+		_, err := d.Canonical("a\x00")
+		if err == nil || !strings.Contains(err.Error(), "U+0000") {
+			t.Errorf("%s: got %v", d.TypeString(), err)
+		}
+	}
+	s := Domain{Type: String}
+	if _, err := s.ParseJSON([]byte(`"a\u0000"`)); err == nil || !strings.Contains(err.Error(), "U+0000") {
+		t.Errorf("ParseJSON: got %v", err)
 	}
 }
 

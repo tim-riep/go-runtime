@@ -1,0 +1,7 @@
+{
+  "name": "/TRAGG/LOCKED_WRITER",
+  "texts": { "en": { "label": "Writer of locked balances" } },
+  "authorizations": [
+    { "object": "/TRBASE/CONFIGURATION", "fields": { "BUSINESS_OBJECT": [{ "value": "/TRAGG/LOCKED" }], "DATA_CLASS": [{ "value": "configuration" }], "ACTIVITY": [{ "value": "READ" }, { "value": "CREATE" }, { "value": "UPDATE" }] } }
+  ]
+}

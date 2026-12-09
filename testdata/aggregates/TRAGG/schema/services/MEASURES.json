@@ -2,6 +2,7 @@
   "name": "/TRAGG/MEASURES",
   "description": { "en": "Measures" },
   "entitySets": {
-    "Measures": { "table": "/TRAGG/MEASURES" }
+    "Measures": { "table": "/TRAGG/MEASURES" },
+    "Locked": { "businessObject": "/TRAGG/LOCKED", "entity": "/TRAGG/LOCKED" }
   }
 }

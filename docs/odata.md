@@ -254,6 +254,8 @@ too, also DEC properties with different decimals, on both databases and for enti
 objects. `tolower` and `toupper` change only the letters A to Z, on both databases and for
 entity sets of objects. Arithmetic, other functions, paths along navigations, `any` and `all`
 answer 501 with the part that is not supported; syntax errors answer 400 with the position.
+Text values cannot contain the character U+0000: a body with it, a string literal with it in
+`$filter` and a key with it answer 400, for every entity set.
 
 Pages have at most the size of the node, 200 by default, or less with
 `Prefer: odata.maxpagesize`. `$top` larger than a page gets `@odata.nextLink` like a query

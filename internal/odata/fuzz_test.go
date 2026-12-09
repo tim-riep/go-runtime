@@ -104,6 +104,7 @@ func FuzzParseFilter(f *testing.F) {
 		"DONE_AT eq 2026-01-01T00:00Z", "AMOUNT eq 1e3", "((((", "NOT", "not", "NAME eq 'Grüße'", "NAME eq '\xc3",
 		"DUE_ON eq 2026-13-45", "NAME eq NAME", "NAME eq NOTE", "DATA eq null", "Parts eq 1", "$it eq 1", "A.B eq 1",
 		"PRIORITY eq -1", "AMOUNT eq -0.5", "ITEM_ID eq 'I1' and", "%!d", "contains(NAME, NAME)", "1 eq PRIORITY",
+		"NAME eq 'a\x00b'",
 	} {
 		f.Add(s)
 	}
