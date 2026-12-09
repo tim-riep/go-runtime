@@ -621,14 +621,16 @@ func (b *entityBuffer) create(ctx context.Context, bo *model.BusinessObject, e *
 		var in *instance
 		if existing != nil && existing.state == stateDeleted {
 			// Deleted and created again: a new instance with the
-			// operations of a creation, whose row the save updates.
+			// operations of a creation, whose row the save updates. The
+			// running statement keeps its deletion for the
+			// determinations on modify, as if a statement of its own had
+			// deleted the instance.
 			in = existing
 			in.values, in.state, in.recreated = values, stateUpdated, true
 			for _, c := range b.columns(e.Table) {
 				in.changed[c.Name] = true
 			}
 			in.ops = map[model.EntityOperation]bool{model.OperationCreate: true}
-			clear(in.recentOps)
 			in.recentOps[model.OperationCreate] = true
 		} else {
 			in = b.add(bo, e, values, stateCreated)
@@ -755,10 +757,9 @@ func (b *entityBuffer) remove(ctx context.Context, bo *model.BusinessObject, in 
 	in.state = stateDeleted
 	if in.recreated {
 		// Deleting a recreated instance leaves the deletion of the
-		// instance read.
+		// instance read; the running statement keeps its operations.
 		in.recreated = false
 		in.ops = map[model.EntityOperation]bool{}
-		clear(in.recentOps)
 	}
 	in.ops[model.OperationDelete] = true
 	in.recentOps[model.OperationDelete] = true

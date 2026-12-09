@@ -346,3 +346,151 @@ func TestRecreatedInstances(t *testing.T) {
 		})
 	}
 }
+
+// recreateDeterminationRoot is the root entity of /TRBO/ORDER with
+// determinations on modify on delete and on create that report the
+// instances they ran for.
+const recreateDeterminationRoot = `, "numbering": "external",
+	"determinations": [
+		{ "name": "ON_DELETE", "when": "modify", "on": ["delete"] },
+		{ "name": "ON_CREATE", "when": "modify", "on": ["create"] } ],
+	"authorization": { "object": "/TRBASE/USER_ADMIN", "fields": { "USER_NAME": "NAME" },
+		"activities": { "read": "READ", "create": "CREATE", "update": "UPDATE", "delete": "DELETE" } }`
+
+// recreateDeterminationBehavior are the methods of /TRBO/ORDER_BEHAVIOR
+// for recreateDeterminationRoot.
+const recreateDeterminationBehavior = `
+public method ON_DELETE(keys: array of key of /TRBO/ORDERS, response: /TRBASE/ENTITY_RESPONSE)
+  for key in keys
+    response.GLOBAL_MESSAGE(/TRBASE/MESSAGE_SEVERITY.INFORMATION, "deleted " + key.ORDER_ID)
+  end
+end
+
+public method ON_CREATE(keys: array of key of /TRBO/ORDERS, response: /TRBASE/ENTITY_RESPONSE)
+  for key in keys
+    response.GLOBAL_MESSAGE(/TRBASE/MESSAGE_SEVERITY.INFORMATION, "created " + key.ORDER_ID)
+  end
+end
+`
+
+// recreateDeterminationAPI is /TRBO/API for recreateDeterminationRoot.
+const recreateDeterminationAPI = `public class /TRBO/API
+
+public static method CREATE(id: STRING) returns STRING
+  var orders: array of new of /TRBO/ORDERS = []
+  var o: new of /TRBO/ORDERS
+  o.ORDER_ID = id
+  o.NAME = id
+  orders.APPEND(o)
+  modify business object /TRBO/ORDER
+    create /TRBO/ORDERS fields (ORDER_ID, NAME) from orders
+    result outcome
+  end
+  commit business objects
+  return TEXTS(outcome)
+end
+
+# Deletes an order and creates it again in one statement.
+public static method RECREATE_ONE(id: STRING) returns STRING
+  var keys: array of key of /TRBO/ORDERS = []
+  var k: key of /TRBO/ORDERS
+  k.ORDER_ID = id
+  keys.APPEND(k)
+  var orders: array of new of /TRBO/ORDERS = []
+  var o: new of /TRBO/ORDERS
+  o.ORDER_ID = id
+  o.NAME = id
+  orders.APPEND(o)
+  modify business object /TRBO/ORDER
+    delete /TRBO/ORDERS keys keys
+    create /TRBO/ORDERS fields (ORDER_ID, NAME) from orders
+    result outcome
+  end
+  rollback business objects
+  return TEXTS(outcome)
+end
+
+# Deletes an order and creates it again in two statements.
+public static method RECREATE_TWO(id: STRING) returns STRING
+  var keys: array of key of /TRBO/ORDERS = []
+  var k: key of /TRBO/ORDERS
+  k.ORDER_ID = id
+  keys.APPEND(k)
+  var orders: array of new of /TRBO/ORDERS = []
+  var o: new of /TRBO/ORDERS
+  o.ORDER_ID = id
+  o.NAME = id
+  orders.APPEND(o)
+  modify business object /TRBO/ORDER
+    delete /TRBO/ORDERS keys keys
+    result first
+  end
+  modify business object /TRBO/ORDER
+    create /TRBO/ORDERS fields (ORDER_ID, NAME) from orders
+    result second
+  end
+  rollback business objects
+  return TEXTS(first) + TEXTS(second)
+end
+
+# Deletes an order, creates it again and deletes it again in one
+# statement.
+public static method RECREATE_DELETE(id: STRING) returns STRING
+  var keys: array of key of /TRBO/ORDERS = []
+  var k: key of /TRBO/ORDERS
+  k.ORDER_ID = id
+  keys.APPEND(k)
+  var orders: array of new of /TRBO/ORDERS = []
+  var o: new of /TRBO/ORDERS
+  o.ORDER_ID = id
+  o.NAME = id
+  orders.APPEND(o)
+  modify business object /TRBO/ORDER
+    delete /TRBO/ORDERS keys keys
+    create /TRBO/ORDERS fields (ORDER_ID, NAME) from orders
+    delete /TRBO/ORDERS keys keys
+    result outcome
+  end
+  rollback business objects
+  return TEXTS(outcome)
+end
+
+private static method TEXTS(r: /TRBASE/ENTITY_RESULT) returns STRING
+  var out = ""
+  for m in r.MESSAGES
+    out = out + m.TEXT + ";"
+  end
+  return out
+end
+
+end
+`
+
+// TestRecreatedInstanceDeterminationsOnModify deletes an instance and
+// creates it again: the determinations on modify on delete and on create
+// run whether one statement or two do it.
+func TestRecreatedInstanceDeterminationsOnModify(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		ctx := context.Background()
+		initialized(t, k)
+		files := boFiles("1.0.0", orderBO(recreateDeterminationRoot), recreateDeterminationBehavior)
+		src, errs := syntax.Format("API.class", recreateDeterminationAPI)
+		if len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		files["src/API.class"] = src
+		if _, err := k.Install(ctx, []*model.Package{writePackage(t, files)}, kernel.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.Tenants().Create(ctx, "ACME", model.None[string]()); err != nil {
+			t.Fatal(err)
+		}
+		const api = "/TRBO/API"
+		user := allAuthorized(t, k, "ACME", "anna")
+		expectCallAs(t, k, user, api, "CREATE", `"created A1;"`, `"A1"`)
+		expectCallAs(t, k, user, api, "RECREATE_TWO", `"deleted A1;created A1;"`, `"A1"`)
+		expectCallAs(t, k, user, api, "RECREATE_ONE", `"deleted A1;created A1;"`, `"A1"`)
+		expectCallAs(t, k, user, api, "RECREATE_DELETE", `"deleted A1;"`, `"A1"`)
+	})
+}

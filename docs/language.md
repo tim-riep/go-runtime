@@ -757,7 +757,8 @@ commit business objects result saved
   instance: the save stamps its administrative created fields, gives it a new ETag and runs
   the determinations and validations of `create`, not those of `update` or `delete`; its row
   is updated and still checked against the ETag read, and its failures name the operation
-  `create`. When anything fails nothing is written and the buffer stays; without `result` that
+  `create`. On modify, the determinations on `delete` and on `create` run for it whether one
+  statement or two delete it and create it again. When anything fails nothing is written and the buffer stays; without `result` that
   raises `/RT/SAVE_FAILED`. `rollback business objects` drops the buffer and rolls back the
   default session.
 - `commit` of the default session raises `/RT/SESSION_ERROR` while the buffer has changes;
