@@ -17,6 +17,7 @@ package kernel_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -462,6 +463,139 @@ func TestNumberRangeParallel(t *testing.T) {
 				if want := fmt.Sprintf(`"%010d"`, i+1); n != want {
 					t.Fatalf("number %d is %s, not %s", i+1, n, want)
 				}
+			}
+		})
+	}
+}
+
+// TestNumberRangeMaintenanceWaitsForNumbering changes and deletes an
+// interval while a numbering transaction holds its row: maintenance must
+// wait and decide on the committed current number.
+func TestNumberRangeMaintenanceWaitsForNumbering(t *testing.T) {
+	t.Parallel()
+	for _, db := range testutil.Databases(t) {
+		// SQLite serializes writers through the generation bump, so a
+		// numbering transaction cannot run alongside maintenance.
+		if db.Name == "sqlite" {
+			continue
+		}
+		t.Run(db.Name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			k, err := kernel.Open(ctx, db.DSN)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer k.Close()
+			numbersKernel(t, k)
+			raw, err := sql.Open("pgx", db.DSN)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw.SetMaxOpenConns(3)
+			defer raw.Close()
+			opts := kernel.NumberRangeOptions{By: "test"}
+
+			// concurrently sets the current number of an interval in an
+			// uncommitted transaction, as numbering does, starts op, waits
+			// until op blocks on the row and commits.
+			concurrently := func(id string, current int, op func() error) error {
+				t.Helper()
+				tx, err := raw.BeginTx(ctx, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer tx.Rollback()
+				var pid int
+				if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE "/RT/NUMBER_RANGE_INTERVALS" SET "CURRENT_NO" = $1 WHERE "/RT/TENANT" = 'ACME' AND "RANGE_NAME" = $2 AND "INTERVAL_ID" = $3`,
+					fmt.Sprintf("%020d", current), "/TRNUM/TICKET", id); err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan error, 1)
+				go func() { done <- op() }()
+				deadline := time.Now().Add(10 * time.Second)
+				for {
+					var waiting int
+					if err := raw.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, pid).Scan(&waiting); err != nil {
+						t.Fatal(err)
+					}
+					if waiting > 0 {
+						break
+					}
+					select {
+					case err := <-done:
+						t.Fatalf("the maintenance did not wait for the numbering transaction: %v", err)
+					default:
+					}
+					if time.Now().After(deadline) {
+						t.Fatal("the maintenance did not block")
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				if err := tx.Commit(); err != nil {
+					t.Fatal(err)
+				}
+				return <-done
+			}
+			interval := func(id string) (kernel.NumberInterval, bool) {
+				t.Helper()
+				list, err := k.NumberIntervals(ctx, "ACME", "/TRNUM/TICKET", opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, iv := range list {
+					if iv.ID == id {
+						return iv, true
+					}
+				}
+				return kernel.NumberInterval{}, false
+			}
+
+			// The admin saw interval 01 unused and changes it with no current number.
+			change := kernel.NumberInterval{Object: "/TRNUM/TICKET", ID: "01", From: "1", To: "9"}
+			err = concurrently("01", 3, func() error { return k.ChangeNumberInterval(ctx, "ACME", change, opts) })
+			if !numberRangeError(err, rterr.NumberRangeConfirmation) {
+				t.Fatalf("change: %v", err)
+			}
+			if iv, ok := interval("01"); !ok || iv.Current.Or("") != "0003" || iv.To != "0004" {
+				t.Fatalf("after the change: %+v %t", iv, ok)
+			}
+			if got := mustNumbers(t, k, "TICKETS", "1"); got != `["0004"]` {
+				t.Fatalf("after the change: %s", got)
+			}
+			if err := k.ChangeNumberInterval(ctx, "ACME", change, kernel.NumberRangeOptions{By: "test", Confirm: true}); err != nil {
+				t.Fatalf("confirmed change: %v", err)
+			}
+			history, err := k.NumberRangeHistory(ctx, "ACME", "/TRNUM/TICKET", opts)
+			if err != nil || len(history) == 0 {
+				t.Fatalf("history: %v %v", history, err)
+			}
+			last := history[len(history)-1]
+			if got := fmt.Sprintf("%s %s %t", last.Kind, last.Interval, last.Confirmed); got != "change 01 true" || !strings.Contains(last.OldState.Or(""), "0004") {
+				t.Errorf("history: %s %v", got, last.OldState)
+			}
+
+			// The admin saw interval 02 unused and deletes it.
+			if err := k.AddNumberInterval(ctx, "ACME", kernel.NumberInterval{Object: "/TRNUM/TICKET", ID: "02", From: "10", To: "20"}, opts); err != nil {
+				t.Fatal(err)
+			}
+			err = concurrently("02", 12, func() error {
+				return k.DeleteNumberInterval(ctx, "ACME", "/TRNUM/TICKET", "02", model.None[string](), model.None[int64](), opts)
+			})
+			if !numberRangeError(err, rterr.NumberRangeConfirmation) || !strings.Contains(err.Error(), "0012") {
+				t.Fatalf("delete: %v", err)
+			}
+			if iv, ok := interval("02"); !ok || iv.Current.Or("") != "0012" {
+				t.Fatalf("after the delete: %+v %t", iv, ok)
+			}
+			if err := k.DeleteNumberInterval(ctx, "ACME", "/TRNUM/TICKET", "02", model.None[string](), model.None[int64](), kernel.NumberRangeOptions{By: "test", Confirm: true}); err != nil {
+				t.Fatalf("confirmed delete: %v", err)
+			}
+			if _, ok := interval("02"); ok {
+				t.Fatal("interval 02 was not deleted")
 			}
 		})
 	}

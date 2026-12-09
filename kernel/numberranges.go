@@ -352,6 +352,26 @@ func (m *numberMaintenance) stored(ctx context.Context, n *model.NumberRange, id
 	return repo.NumberInterval{}, same, false, nil
 }
 
+// lockStored locks the row of a stored interval in the maintenance
+// transaction and reads it again. Numbering transactions lock only their
+// interval row, never the generation row, so without this lock a change or
+// delete could decide on a stale current number and overwrite or remove an
+// uncommitted reservation.
+func (m *numberMaintenance) lockStored(ctx context.Context, n *model.NumberRange, old repo.NumberInterval) (repo.NumberInterval, error) {
+	ok, err := m.k.repo.LockNumberInterval(ctx, m.q, m.tenant, old.UUID)
+	fresh := old
+	if err == nil && ok {
+		fresh, ok, err = m.k.repo.NumberIntervalByUUID(ctx, m.q, m.tenant, old.UUID)
+	}
+	if err != nil {
+		return repo.NumberInterval{}, err
+	}
+	if !ok {
+		return repo.NumberInterval{}, numberError(rterr.NumberRangeNotFound, n.Name, "the interval %s does not exist%s", old.ID, keyText(old.Subobject, old.FiscalYear))
+	}
+	return fresh, nil
+}
+
 // bounds checks and pads the numbers of an interval.
 func bounds(n *model.NumberRange, iv NumberInterval) (from, to string, current model.Optional[string], err error) {
 	pad := func(what, v string) (string, error) {
@@ -459,6 +479,9 @@ func (m *numberMaintenance) change(ctx context.Context, iv NumberInterval) error
 	if err := overlaps(n, iv.ID, from, to, same); err != nil {
 		return err
 	}
+	if old, err = m.lockStored(ctx, n, old); err != nil {
+		return err
+	}
 	back := false
 	if oc, ok := old.Current.Get(); ok {
 		c, has := current.Get()
@@ -496,6 +519,9 @@ func (m *numberMaintenance) delete(ctx context.Context, object, id string, sub m
 	}
 	if !found {
 		return numberError(rterr.NumberRangeNotFound, n.Name, "the interval %s does not exist%s", id, keyText(sub, year))
+	}
+	if old, err = m.lockStored(ctx, n, old); err != nil {
+		return err
 	}
 	used := old.Current.Valid()
 	if used && !m.confirm {
