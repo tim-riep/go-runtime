@@ -16,6 +16,7 @@ package repo
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/tim-riep/go-runtime/dialect"
@@ -319,31 +320,39 @@ func (r *Repo) AuthGeneration(ctx context.Context, q dialect.Querier) (int64, er
 }
 
 // NextAuthGeneration increases the counter of changes that affect
-// effective authorizations.
+// effective authorizations. The counter is increased in SQL, so that
+// concurrent transactions never write the same value: PostgreSQL makes the
+// second wait for the first. The first change inserts the row and ignores
+// a row a concurrent transaction inserted first; it then increases that
+// row, after waiting for its commit under PostgreSQL.
 func (r *Repo) NextAuthGeneration(ctx context.Context, q dialect.Querier, at time.Time) error {
 	if !r.HasRoles() {
 		return nil
 	}
-	g, err := r.AuthGeneration(ctx, q)
+	ts, err := r.encodeValue(TAuthGeneration, "CHANGED_AT", at)
 	if err != nil {
 		return err
 	}
-	if g == 0 {
-		return r.insert(ctx, q, TAuthGeneration, row{"ID": int64(1), "GENERATION": int64(1), "CHANGED_AT": at})
+	table, id, gen, stamp := r.d.QuoteIdent(TAuthGeneration), r.d.QuoteIdent("ID"), r.d.QuoteIdent("GENERATION"), r.d.QuoteIdent("CHANGED_AT")
+	update := func() (int64, error) {
+		res, err := q.ExecContext(ctx, "UPDATE "+table+" SET "+gen+" = "+gen+" + 1, "+stamp+" = "+r.d.Placeholder(1)+" WHERE "+id+" = 1", ts)
+		if err != nil {
+			return 0, fmt.Errorf("writing %s: %w", TAuthGeneration, r.d.ClassifyError(err))
+		}
+		return res.RowsAffected()
 	}
-	// Increased in SQL, so that concurrent transactions never write the
-	// same value: PostgreSQL makes the second wait for the first.
-	gen, stamp := r.d.QuoteIdent("GENERATION"), r.d.QuoteIdent("CHANGED_AT")
-	d, err := r.domain(TAuthGeneration, "CHANGED_AT")
-	if err != nil {
+	if n, err := update(); err != nil || n > 0 {
 		return err
 	}
-	ts, err := r.d.Encode(d, at)
+	res, err := q.ExecContext(ctx, "INSERT INTO "+table+" ("+id+", "+gen+", "+stamp+") VALUES (1, 1, "+r.d.Placeholder(1)+") ON CONFLICT ("+id+") DO NOTHING", ts)
 	if err != nil {
+		return fmt.Errorf("writing %s: %w", TAuthGeneration, r.d.ClassifyError(err))
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
 		return err
 	}
-	_, err = q.ExecContext(ctx, "UPDATE "+r.d.QuoteIdent(TAuthGeneration)+" SET "+gen+" = "+gen+" + 1, "+stamp+" = "+r.d.Placeholder(1)+
-		" WHERE "+r.d.QuoteIdent("ID")+" = 1", ts)
+	// A concurrent transaction inserted the row first.
+	_, err = update()
 	return err
 }
 

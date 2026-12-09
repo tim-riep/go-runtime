@@ -525,3 +525,134 @@ func TestRecordFailedLogin(t *testing.T) {
 		}
 	})
 }
+
+// TestLockUser locks the row of a user by writing it unchanged: it reports
+// whether the user exists and leaves every field as it was, with absent
+// values still absent and not "".
+func TestLockUser(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, none, func(e *env) {
+		at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+		if err := e.r.InsertUser(e.ctx, e.db, &repo.User{Name: "anna", Status: "active", PasswordHash: model.Some("h"), CreatedAt: at}); err != nil {
+			e.t.Fatal(err)
+		}
+		before, err := e.r.Users(e.ctx, e.db, "anna")
+		if err != nil || len(before) != 1 {
+			e.t.Fatalf("users %v %v", before, err)
+		}
+		for name, want := range map[string]bool{"anna": true, "nobody": false} {
+			err := e.d.Transact(e.ctx, e.db, dialect.TxOptions{}, func(tx *sql.Tx) error {
+				ok, err := e.r.LockUser(e.ctx, tx, name)
+				if err == nil && ok != want {
+					e.t.Errorf("LockUser(%s) = %v, want %v", name, ok, want)
+				}
+				return err
+			})
+			if err != nil {
+				e.t.Fatal(err)
+			}
+		}
+		after, err := e.r.Users(e.ctx, e.db, "anna")
+		if err != nil || len(after) != 1 {
+			e.t.Fatalf("users %v %v", after, err)
+		}
+		u := after[0]
+		if u.Language.Valid() || u.DefaultTenant.Valid() || u.LockedAt.Valid() || u.LockedUntil.Valid() {
+			e.t.Errorf("absent values changed: %+v", u)
+		}
+		b, _ := json.Marshal(before[0])
+		a, _ := json.Marshal(u)
+		if string(a) != string(b) {
+			e.t.Errorf("user changed:\n%s\n%s", b, a)
+		}
+	})
+}
+
+// TestNextAuthGenerationFirstInsert starts the counter of authorization
+// changes in an empty table. Under PostgreSQL two transactions do that
+// concurrently: the second waits for the first and then increases its row
+// instead of failing on the key.
+func TestNextAuthGenerationFirstInsert(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, none, func(e *env) {
+		at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+		clear := func() {
+			e.t.Helper()
+			if _, err := e.db.ExecContext(e.ctx, `DELETE FROM "/RT/AUTH_GENERATION"`); err != nil {
+				e.t.Fatal(err)
+			}
+		}
+		generation := func() int64 {
+			e.t.Helper()
+			g, err := e.r.AuthGeneration(e.ctx, e.db)
+			if err != nil {
+				e.t.Fatal(err)
+			}
+			return g
+		}
+		clear()
+		for want := int64(1); want <= 2; want++ {
+			if err := e.r.NextAuthGeneration(e.ctx, e.db, at); err != nil {
+				e.t.Fatal(err)
+			}
+			if g := generation(); g != want {
+				e.t.Fatalf("generation %d, want %d", g, want)
+			}
+		}
+		if e.d.Name() != "postgres" {
+			return
+		}
+
+		clear()
+		tx1, err := e.db.BeginTx(e.ctx, nil)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		defer tx1.Rollback()
+		var pid int
+		if err := tx1.QueryRowContext(e.ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+			e.t.Fatal(err)
+		}
+		if err := e.r.NextAuthGeneration(e.ctx, tx1, at); err != nil {
+			e.t.Fatal(err)
+		}
+		tx2, err := e.db.BeginTx(e.ctx, nil)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		defer tx2.Rollback()
+		done := make(chan error, 1)
+		go func() { done <- e.r.NextAuthGeneration(e.ctx, tx2, at) }()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var waiting int
+			if err := e.db.QueryRowContext(e.ctx, `SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, pid).Scan(&waiting); err != nil {
+				e.t.Fatal(err)
+			}
+			if waiting > 0 {
+				break
+			}
+			select {
+			case err := <-done:
+				e.t.Fatalf("the second transaction did not wait for the first: %v", err)
+			default:
+			}
+			if time.Now().After(deadline) {
+				e.t.Fatal("the second transaction did not block")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err := tx1.Commit(); err != nil {
+			e.t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			e.t.Fatalf("second first change: %v", err)
+		}
+		if err := tx2.Commit(); err != nil {
+			e.t.Fatal(err)
+		}
+		if g := generation(); g != 2 {
+			e.t.Errorf("generation %d, want 2", g)
+		}
+	})
+}

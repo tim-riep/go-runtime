@@ -335,3 +335,29 @@ func TestConcurrentFailedLogins(t *testing.T) {
 		})
 	}
 }
+
+// TestUnknownUserChanges changes a user that does not exist: every change
+// reports NotFound for the user.
+func TestUnknownUserChanges(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		ctx := context.Background()
+		initialized(t, k)
+		if _, err := k.Tenants().Create(ctx, "ACME", model.None[string]()); err != nil {
+			t.Fatal(err)
+		}
+		us := k.Users()
+		for what, err := range map[string]error{
+			"SetPassword":  us.SetPassword(ctx, "nobody", "secret"),
+			"Lock":         us.Lock(ctx, "nobody"),
+			"Unlock":       us.Unlock(ctx, "nobody"),
+			"AddTenant":    us.AddTenant(ctx, "nobody", "ACME"),
+			"RemoveTenant": us.RemoveTenant(ctx, "nobody", "ACME"),
+		} {
+			var nf *rterr.NotFound
+			if !errors.As(err, &nf) || nf.Kind != "user" || nf.Name != "nobody" {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+	})
+}

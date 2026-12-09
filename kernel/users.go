@@ -150,10 +150,30 @@ func (k *Kernel) user(ctx context.Context, q dialect.Querier, name string) (*Use
 	return list[0], nil
 }
 
-// change updates a user in a transaction, after the checks.
+// lockUser locks the row of a user for the rest of the transaction, before
+// it is read, so that concurrent changes to one user run one after the
+// other. It returns NotFound for an unknown user.
+func (k *Kernel) lockUser(ctx context.Context, q dialect.Querier, name string) error {
+	ok, err := k.repo.LockUser(ctx, q, name)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return &rterr.NotFound{Kind: "user", Name: name}
+	}
+	return nil
+}
+
+// change updates a user in a transaction, after the checks. The row of the
+// user is locked before it is read, so that concurrent changes to one user
+// run one after the other and no change writes back a stale field that
+// another change wrote.
 func (u *Users) change(ctx context.Context, name string, fn func(user *User) error, checks ...func(q dialect.Querier) error) error {
 	k := u.k
 	return k.userTx(ctx, func(q dialect.Querier) error {
+		if err := k.lockUser(ctx, q, name); err != nil {
+			return err
+		}
 		user, err := k.user(ctx, q, name)
 		if err != nil {
 			return err
@@ -237,13 +257,18 @@ func (u *Users) SetPassword(ctx context.Context, name, password string) error {
 	}, u.endSessions(ctx, name), u.resetFailedLogins(ctx, name))
 }
 
-// AddTenant lets a user work in a tenant.
+// AddTenant lets a user work in a tenant. The row of the user is locked
+// before it is read, so that concurrent changes to the user run one after
+// the other.
 func (u *Users) AddTenant(ctx context.Context, name, tenant string) error {
 	if err := u.authorize(ctx, "UPDATE", name, "Users.AddTenant"); err != nil {
 		return err
 	}
 	k := u.k
 	return k.userTx(ctx, func(q dialect.Querier) error {
+		if err := k.lockUser(ctx, q, name); err != nil {
+			return err
+		}
 		user, err := k.user(ctx, q, name)
 		if err != nil || slices.Contains(user.Tenants, tenant) {
 			return err
@@ -254,7 +279,9 @@ func (u *Users) AddTenant(ctx context.Context, name, tenant string) error {
 
 // RemoveTenant takes a tenant from a user; if it was the default tenant,
 // the user has none afterwards. The role assignments of the user in the
-// tenant are removed and recorded with opts.By.
+// tenant are removed and recorded with opts.By. The row of the user is
+// locked before it is read, so that concurrent changes to the user run one
+// after the other.
 func (u *Users) RemoveTenant(ctx context.Context, name, tenant string, opts ...RoleOptions) error {
 	if err := u.authorize(ctx, "UPDATE", name, "Users.RemoveTenant"); err != nil {
 		return err
@@ -266,6 +293,9 @@ func (u *Users) RemoveTenant(ctx context.Context, name, tenant string, opts ...R
 	}
 	by := o.byActor(u.actor)
 	return k.userTx(ctx, func(q dialect.Querier) error {
+		if err := k.lockUser(ctx, q, name); err != nil {
+			return err
+		}
 		user, err := k.user(ctx, q, name)
 		if err != nil {
 			return err

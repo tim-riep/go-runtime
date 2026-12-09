@@ -106,6 +106,32 @@ func (r *Repo) InsertUser(ctx context.Context, q dialect.Querier, u *User) error
 		"CREATED_AT": u.CreatedAt})
 }
 
+// LockUser locks the row of a user for the rest of the transaction by
+// writing it unchanged, before the user is read: PostgreSQL holds the lock
+// of the row until the commit, so concurrent changes to one user run one
+// after the other and each reads what the one before committed; SQLite
+// takes the lock for writing the database. Writing first, not reading,
+// keeps two transactions from both reading and then waiting for each
+// other. Writing a column that is not part of a key keeps inserts that
+// refer to the user, such as sessions, tokens and tenants, from waiting.
+// It reports whether the user exists.
+func (r *Repo) LockUser(ctx context.Context, q dialect.Querier, name string) (bool, error) {
+	if !r.has(TUsers, "") {
+		return false, nil
+	}
+	where, args, err := r.encodeConds(TUsers, row{"USER_NAME": name}, 0, " AND ")
+	if err != nil {
+		return false, err
+	}
+	status := r.d.QuoteIdent("STATUS")
+	res, err := q.ExecContext(ctx, "UPDATE "+r.d.QuoteIdent(TUsers)+" SET "+status+" = "+status+" WHERE "+where, args...)
+	if err != nil {
+		return false, fmt.Errorf("writing %s: %w", TUsers, r.d.ClassifyError(err))
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // UpdateUser stores the status, password, administrator lock and defaults
 // of a user. It leaves the failed logins and the temporary lock alone:
 // RecordFailedLogin and ResetFailedLogins change them, without the kernel
