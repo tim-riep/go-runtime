@@ -67,6 +67,9 @@ func TestODataNullAndEmptyString(t *testing.T) {
 			{"not endswith(NAME,NOTE)", "I1,I3"},
 			{"tolower(NOTE) eq ''", "I2"},
 			{"NOTE in ('')", "I2"},
+			{"NOTE in ('', null)", "I2,I3"},
+			{"NOTE in (null)", "I3"},
+			{"not (NOTE in ('', null))", "I1"},
 			{"not (NOTE eq '')", "I1,I3"},
 		} {
 			if _, ids := get(t, c, eva, filtered(f.filter)); strings.Join(ids, ",") != f.want {

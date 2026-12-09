@@ -631,6 +631,14 @@ func TestObjectEntitySet(t *testing.T) {
 		if a := c.do("GET", root+"Views/$count?$filter="+url.QueryEscape("startswith(NAME,'/TRUSE/N')"), vera, ""); a.body != "1" {
 			t.Errorf("count: %d %s", a.status, a.body)
 		}
+		a = c.do("GET", root+"Views?$filter="+url.QueryEscape("NEXT in (null)")+"&$select=NAME", vera, "")
+		list.Value = nil
+		if a.status != 200 || json.Unmarshal([]byte(a.body), &list) != nil || len(list.Value) != 1 || list.Value[0]["NAME"] != "/TRUSE/COMPANIES" || len(list.Value[0]) != 1 {
+			t.Errorf("in null: %d %s", a.status, a.body)
+		}
+		if a := c.do("GET", root+"Views/$count?$filter="+url.QueryEscape("NEXT in ('/TRUSE/COMPANIES', null)"), vera, ""); a.body != "2" {
+			t.Errorf("count in null: %d %s", a.status, a.body)
+		}
 		if a := c.do("GET", root+"Views('"+url.PathEscape("/TRUSE/COMPANIES")+"')", vera, ""); a.status != 200 || !strings.Contains(a.body, `"MAIN"`) {
 			t.Errorf("single: %d %s", a.status, a.body)
 		}

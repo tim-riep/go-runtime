@@ -27,7 +27,8 @@ import (
 // Matches evaluates a filter on a row in memory, for entity sets that do
 // not come from tables. Rows hold the values of the transaction buffer by
 // field name. As in SQL, comparisons with null other than eq and ne are
-// false.
+// false. null in the list of in matches a null value, as IS NULL does in
+// SQL.
 func Matches(x Expr, row map[string]any) (bool, *Error) {
 	switch e := x.(type) {
 	case And:
@@ -82,10 +83,16 @@ func Matches(x Expr, row map[string]any) (bool, *Error) {
 		return c <= 0, nil
 	case In:
 		v, err := operand(e.X, row)
-		if err != nil || v == nil {
+		if err != nil {
 			return false, err
 		}
+		if v == nil {
+			return slices.ContainsFunc(e.Values, func(l Literal) bool { return l.Kind == LitNull }), nil
+		}
 		for _, lit := range e.Values {
+			if lit.Kind == LitNull {
+				continue
+			}
 			if c, ok := compareValues(v, literal(lit)); ok && c == 0 {
 				return true, nil
 			}

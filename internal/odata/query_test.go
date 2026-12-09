@@ -110,9 +110,17 @@ func TestFilterMatches(t *testing.T) {
 		"endswith(NAME,NOTE)":     {"I2"},
 		"not contains(NAME,NOTE)": {"I1", "I3"},
 		"NOTE in ('')":            {"I2"},
-		"not (NOTE eq '')":        {"I1", "I3"},
-		"tolower(NOTE) eq ''":     {"I2"},
-		"toupper(NOTE) eq null":   {"I1"},
+		"NOTE in ('', null)":      {"I1", "I2"},
+		"NOTE in (null)":          {"I1"},
+		"NOTE in ('x', null)":     {"I1", "I3"},
+		// null in the list of in matches null, as IS NULL does in SQL.
+		"QUANTITY in (1, null)":       {"I2", "I3"},
+		"not (QUANTITY in (1, null))": {"I1"},
+		"QUANTITY in (null)":          {"I3"},
+		"not (QUANTITY in (1, 3))":    {"I3"},
+		"not (NOTE eq '')":            {"I1", "I3"},
+		"tolower(NOTE) eq ''":         {"I2"},
+		"toupper(NOTE) eq null":       {"I1"},
 	}
 	for filter, want := range cases {
 		if got := matching(t, filter); !slices.Equal(got, want) {
@@ -178,6 +186,7 @@ func TestFilterErrors(t *testing.T) {
 		"", "NAME", "NAME eq", "UNKNOWN eq 1", "NAME eq 'x", "NAME xx 'a'", "(NAME eq 'a'", "NAME eq 'a')",
 		"contains(NAME)", "QUANTITY eq 'a'", "QUANTITY gt null", "DUE_ON eq 2026-02-30", "NAME eq 'a' and", "STATUS in ()",
 		"NAME eq 'a\x00b'", "contains(NAME,'\x00')", "tolower(NAME) eq 'a\x00'", "NAME in ('a','\x00')",
+		"tolower(NOTE) in ('x', null)",
 	} {
 		if x, e := odata.ParseFilter(filter, items); e == nil {
 			t.Errorf("%q accepted: %#v", filter, x)

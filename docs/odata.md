@@ -247,7 +247,8 @@ kernel reads the database: the transaction buffer is empty in every request.
 `$filter` compares a property with a literal of its type or another property; literals are
 bound as parameters. Comparisons follow the two-valued logic of OData: `NOTE eq null` and
 `NOTE ne null` test for null, `NOTE eq ''` for the empty string, and `NOTE ne 'x'` is true for
-null. A number outside the domain of the property compares by its value, the same on both
+null. `null` in the list of `in` matches null, as in `PRIORITY in (2, null)`, the same for
+tables and for entity sets of objects. A number outside the domain of the property compares by its value, the same on both
 databases: `AMOUNT gt 10.505` on DEC(15,2) is `AMOUNT ge 10.51`, and `PRIORITY lt 3000000000`
 on INT4 holds for every value that is not null. Two number properties compare by their value
 too, also DEC properties with different decimals, on both databases and for entity sets of
