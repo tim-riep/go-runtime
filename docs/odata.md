@@ -249,7 +249,9 @@ bound as parameters. Comparisons follow the two-valued logic of OData: `NOTE eq 
 `NOTE ne null` test for null, `NOTE eq ''` for the empty string, and `NOTE ne 'x'` is true for
 null. A number outside the domain of the property compares by its value, the same on both
 databases: `AMOUNT gt 10.505` on DEC(15,2) is `AMOUNT ge 10.51`, and `PRIORITY lt 3000000000`
-on INT4 holds for every value that is not null. `tolower` and `toupper` change only the letters A to Z, on both databases and for
+on INT4 holds for every value that is not null. Two number properties compare by their value
+too, also DEC properties with different decimals, on both databases and for entity sets of
+objects. `tolower` and `toupper` change only the letters A to Z, on both databases and for
 entity sets of objects. Arithmetic, other functions, paths along navigations, `any` and `all`
 answer 501 with the part that is not supported; syntax errors answer 400 with the position.
 

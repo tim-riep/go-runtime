@@ -1,0 +1,15 @@
+{
+  "name": "/TRAGG/MEASURES",
+  "description": "Numbers of different scales compared with each other",
+  "tenantSpecific": false,
+  "dataClass": "configuration",
+  "fields": [
+    { "name": "MEASURE_ID", "domain": "/TRBASE/NAME" },
+    { "name": "PIECES", "domain": "/TRBASE/LENGTH" },
+    { "name": "BIG", "domain": "/TRBASE/COUNTER" },
+    { "name": "PRICE", "domain": "/TRAGG/AMOUNT" },
+    { "name": "RATE", "domain": "/TRAGG/RATE" },
+    { "name": "NOTE", "domain": "/TRBASE/NAME" }
+  ],
+  "primaryKey": ["MEASURE_ID"]
+}

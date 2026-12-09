@@ -1,0 +1,9 @@
+{
+  "name": "/TRAGG/MEASURE_READER",
+  "texts": { "en": { "label": "Reader of measures" } },
+  "authorizations": [
+    { "object": "/TRBASE/HTTP_SERVICE", "fields": { "PACKAGE_ID": [{ "value": "RT" }], "SERVICE_PATH": [{ "value": "/rt/odata" }], "ACTIVITY": [{ "value": "EXECUTE" }] } },
+    { "object": "/TRBASE/ODATA_SERVICE", "fields": { "PACKAGE_ID": [{ "value": "TRAGG" }], "SERVICE_NAME": [{ "value": "/TRAGG/MEASURES" }], "ACTIVITY": [{ "value": "EXECUTE" }] } },
+    { "object": "/TRBASE/CONFIGURATION", "fields": { "BUSINESS_OBJECT": [{ "value": "/TRAGG/MEASURES" }], "DATA_CLASS": [{ "value": "configuration" }], "ACTIVITY": [{ "value": "READ" }] } }
+  ]
+}

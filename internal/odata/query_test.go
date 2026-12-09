@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/tim-riep/go-runtime/internal/odata"
+	"github.com/tim-riep/go-runtime/model"
 )
 
 // itemRows are rows of /TRODATA/ITEMS in the form of the transaction
@@ -307,6 +308,36 @@ func TestParsePath(t *testing.T) {
 		}
 		if p, e := odata.ParsePath(set, path); e == nil || e.Status != status {
 			t.Errorf("%s: %+v %v, want %d", path, p, e, status)
+		}
+	}
+}
+
+// TestMatchesDecimalsByValue compares two DEC properties of different
+// scales with each other in memory, as SQL does for entity sets of tables.
+func TestMatchesDecimalsByValue(t *testing.T) {
+	price := &odata.Property{Name: "PRICE", Field: &model.Field{Name: "PRICE"}, Domain: &model.Domain{Type: model.Dec, Length: 18, Decimals: 2}, Nullable: true}
+	rate := &odata.Property{Name: "RATE", Field: &model.Field{Name: "RATE"}, Domain: &model.Domain{Type: model.Dec, Length: 18, Decimals: 3}, Nullable: true}
+	rows := []map[string]any{
+		{"ID": "M1", "PRICE": "2.00", "RATE": "2.000"},
+		{"ID": "M2", "PRICE": "5.00", "RATE": "4.999"},
+		{"ID": "M3", "PRICE": nil, "RATE": "999999999999999.999"},
+		{"ID": "M4", "PRICE": "-2.99", "RATE": "-2.990"},
+		{"ID": "M5", "PRICE": nil, "RATE": nil},
+	}
+	for op, want := range map[string]string{"eq": "M1,M4,M5", "ne": "M2,M3", "lt": "", "gt": "M2", "le": "M1,M4", "ge": "M1,M2,M4"} {
+		x := odata.Compare{Op: op, L: odata.PropertyRef{P: price}, R: odata.PropertyRef{P: rate}}
+		var got []string
+		for _, r := range rows {
+			ok, e := odata.Matches(x, r)
+			if e != nil {
+				t.Fatalf("%s: %v", op, e)
+			}
+			if ok {
+				got = append(got, r["ID"].(string))
+			}
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("PRICE %s RATE: %v, want %s", op, got, want)
 		}
 	}
 }

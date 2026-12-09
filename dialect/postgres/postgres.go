@@ -521,3 +521,9 @@ func (*Dialect) HasPrefix(column string, integer bool, prefix string, bind func(
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return col + " LIKE " + bind(r.Replace(prefix)+"%") + ` ESCAPE '\'`
 }
+
+// CompareColumns implements dialect.Dialect. NUMERIC, INTEGER and BIGINT
+// compare by their value already.
+func (*Dialect) CompareColumns(a string, _ *model.Domain, b string, _ *model.Domain) (string, string) {
+	return a, b
+}

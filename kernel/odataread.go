@@ -344,6 +344,8 @@ func (q *odataQuery) operand(o odata.Operand, with *odata.Property) (string, err
 	return "", fmt.Errorf("kernel: unknown operand %T", o)
 }
 
+// compare writes a comparison. Null compares as a value, and two number
+// properties compare by their value, also with different scales.
 func (q *odataQuery) compare(c odata.Compare) (string, error) {
 	lp, rp := odataPropertyOf(c.L), odataPropertyOf(c.R)
 	with := lp
@@ -368,13 +370,25 @@ func (q *odataQuery) compare(c odata.Compare) (string, error) {
 	if cond, ok, err := q.outOfDomain(c); ok || err != nil {
 		return cond, err
 	}
-	l, err := q.operand(c.L, with)
-	if err != nil {
-		return "", err
-	}
-	r, err := q.operand(c.R, with)
-	if err != nil {
-		return "", err
+	var l, r string
+	lr, okl := c.L.(odata.PropertyRef)
+	rr, okr := c.R.(odata.PropertyRef)
+	if okl && okr {
+		// Two properties: numbers of different scales compare by their
+		// value (see sqlBuilder.columnPair).
+		var err error
+		l, r, err = q.sb.columnPair(lr.P.Field.Name, rr.P.Field.Name)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		var err error
+		if l, err = q.operand(c.L, with); err != nil {
+			return "", err
+		}
+		if r, err = q.operand(c.R, with); err != nil {
+			return "", err
+		}
 	}
 	nullable := lp != nil && lp.Nullable || rp != nil && rp.Nullable
 	if !nullable {

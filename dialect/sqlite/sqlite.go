@@ -605,3 +605,31 @@ func (*Dialect) HasPrefix(column string, integer bool, prefix string, bind func(
 	r := strings.NewReplacer(`*`, `[*]`, `?`, `[?]`, `[`, `[[]`)
 	return col + " GLOB " + bind(r.Replace(prefix)+"*")
 }
+
+// CompareColumns implements dialect.Dialect. INT4, INT8 and DEC are stored
+// as integers scaled by the number of decimals, so two numbers of different
+// scales are brought to the larger scale before they are compared: the
+// side with fewer decimals is multiplied by the power of ten of the
+// difference. Dividing the other side instead would lose digits. Equal
+// scales keep the plain columns, and so their indexes.
+//
+// The multiplication may overflow. The side with the larger scale has at
+// least one decimal, so it is a DEC with at most model.MaxDecimalPrecision
+// (18) digits and a magnitude below 10^18. SQLite turns an integer overflow
+// into a REAL of the correct sign with a magnitude of at least 2^63, beyond
+// 10^18, and compares INTEGER with REAL by value; an overflowing product is
+// therefore greater or smaller than every value of the other side, as the
+// exact product would be. Without overflow the product is exact.
+func (*Dialect) CompareColumns(a string, da *model.Domain, b string, dB *model.Domain) (string, string) {
+	if !da.Type.IsNumeric() || !dB.Type.IsNumeric() {
+		return a, b
+	}
+	sa, sb := scale(da), scale(dB)
+	switch {
+	case sa < sb:
+		a = "(" + rescale(a, sa, sb) + ")"
+	case sb < sa:
+		b = "(" + rescale(b, sb, sa) + ")"
+	}
+	return a, b
+}

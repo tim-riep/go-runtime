@@ -1,0 +1,7 @@
+{
+  "name": "/TRAGG/MEASURES",
+  "description": { "en": "Measures" },
+  "entitySets": {
+    "Measures": { "table": "/TRAGG/MEASURES" }
+  }
+}

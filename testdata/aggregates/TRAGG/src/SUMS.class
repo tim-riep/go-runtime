@@ -229,4 +229,144 @@ public class /TRAGG/SUMS
     return transform out using /TRBASE/JSON
   end
 
+  public static method MEASURE(id: STRING, pieces: INT4?, big: INT8?, price: DEC(18,2)?, rate: DEC(18,3)?)
+    var m: /TRAGG/MEASURES
+    m.MEASURE_ID = id
+    m.PIECES = pieces
+    m.BIG = big
+    m.PRICE = price
+    m.RATE = rate
+    insert m
+  end
+
+  # FIELDS selects the measures by comparisons of number fields of
+  # different scales with each other. Each entry is a label with the ids
+  # found.
+  public static method FIELDS() returns STRING raises /TRBASE/XSLT_FAILED
+    var out: array of STRING = []
+    var ids = ""
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PIECES = PRICE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PIECES=PRICE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PIECES <> PRICE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PIECES<>PRICE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PIECES < PRICE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PIECES<PRICE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PIECES <= PRICE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PIECES<=PRICE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PIECES > PRICE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PIECES>PRICE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PIECES >= PRICE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PIECES>=PRICE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where not (PIECES < PRICE) order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("not PIECES<PRICE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PRICE = RATE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PRICE=RATE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PRICE <> RATE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PRICE<>RATE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PRICE < RATE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PRICE<RATE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PRICE <= RATE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PRICE<=RATE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PRICE > RATE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PRICE>RATE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where PRICE >= RATE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("PRICE>=RATE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where not (PRICE = RATE) order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("not PRICE=RATE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where RATE > PRICE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("RATE>PRICE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where RATE < PRICE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("RATE<PRICE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where BIG < RATE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("BIG<RATE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where BIG > RATE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("BIG>RATE:{ids}")
+    ids = ""
+    for row in select from /TRAGG/MEASURES where BIG = RATE order by MEASURE_ID
+      ids = "{ids} {row.MEASURE_ID}"
+    end
+    out.APPEND("BIG=RATE:{ids}")
+    var one = select single from /TRAGG/MEASURES where PRICE > RATE
+    if one is null
+      out.APPEND("single PRICE>RATE: none")
+    else
+      out.APPEND("single PRICE>RATE: {one.MEASURE_ID}")
+    end
+    var n = select single count() from /TRAGG/MEASURES where PRICE <= RATE
+    out.APPEND("count PRICE<=RATE: {n.COUNT}")
+    return transform out using /TRBASE/JSON
+  end
+
+  # CHANGE updates and deletes measures by comparisons of number fields of
+  # different scales, then lists the remaining ones with their notes.
+  public static method CHANGE(note: STRING) returns STRING raises /TRBASE/XSLT_FAILED
+    var out: array of STRING = []
+    var updated = update /TRAGG/MEASURES set NOTE = note where PRICE = RATE
+    out.APPEND("updated:{updated}")
+    var deleted = delete from /TRAGG/MEASURES where PIECES > PRICE
+    out.APPEND("deleted:{deleted}")
+    for row in select from /TRAGG/MEASURES order by MEASURE_ID
+      if row.NOTE is null
+        out.APPEND("{row.MEASURE_ID}:null")
+      else
+        out.APPEND("{row.MEASURE_ID}:{row.NOTE}")
+      end
+    end
+    return transform out using /TRBASE/JSON
+  end
+
 end

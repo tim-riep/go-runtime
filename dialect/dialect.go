@@ -100,6 +100,10 @@ type Dialect interface {
 	// prefix, compared byte by byte; integer columns compare their decimal
 	// text.
 	HasPrefix(column string, integer bool, prefix string, bind func(any) string) string
+	// CompareColumns returns the expressions a and b, two quoted columns of
+	// domains da and dB compared with each other, so that numbers compare
+	// by their value.
+	CompareColumns(a string, da *model.Domain, b string, dB *model.Domain) (string, string)
 }
 
 // Catalog is the layout of the tables in a database, reduced to what the

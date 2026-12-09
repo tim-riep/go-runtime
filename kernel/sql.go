@@ -71,6 +71,22 @@ func (sb *sqlBuilder) domain(column string) (*model.Domain, error) {
 	return nil, fmt.Errorf("kernel: %s has no column %s", sb.table.Name, column)
 }
 
+// columnPair returns the quoted columns a and b for a comparison of the
+// two with each other, rescaled by the dialect so that numbers of different
+// scales compare by their value.
+func (sb *sqlBuilder) columnPair(a, b string) (string, string, error) {
+	da, err := sb.domain(a)
+	if err != nil {
+		return "", "", err
+	}
+	dB, err := sb.domain(b)
+	if err != nil {
+		return "", "", err
+	}
+	l, r := sb.d.CompareColumns(sb.q(a), da, sb.q(b), dB)
+	return l, r, nil
+}
+
 // nullable reports whether a column may hold null, as Property.Nullable
 // of the OData path does; an unknown column counts as nullable.
 func (sb *sqlBuilder) nullable(column string) bool {
@@ -292,7 +308,8 @@ func (sb *sqlBuilder) tenantFilter(tenant string) []string {
 
 var sqlOps = map[bytecode.CondOp]string{bytecode.CEq: " = ", bytecode.CNe: " <> ", bytecode.CLt: " < ", bytecode.CLe: " <= ", bytecode.CGt: " > ", bytecode.CGe: " >= "}
 
-// cond writes a condition; null never satisfies a comparison.
+// cond writes a condition; null never satisfies a comparison, also below
+// not. Two number fields compare by their value, whatever their scales.
 func (sb *sqlBuilder) cond(q *bytecode.Query, i int, params []any) (string, error) {
 	c := &q.Conds[i]
 	switch c.Op {
@@ -340,7 +357,11 @@ func (sb *sqlBuilder) cond(q *bytecode.Query, i int, params []any) (string, erro
 	}
 	op := sqlOps[c.Op]
 	if c.Param < 0 {
-		return "(" + sb.q(c.Field) + op + sb.q(c.Other) + ")", nil
+		l, r, err := sb.columnPair(c.Field, c.Other)
+		if err != nil {
+			return "", err
+		}
+		return "(" + l + op + r + ")", nil
 	}
 	if params[c.Param] == nil {
 		return "(1 = 0)", nil

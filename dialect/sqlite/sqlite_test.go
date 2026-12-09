@@ -234,6 +234,78 @@ func TestHasPrefixMatches(t *testing.T) {
 	}
 }
 
+func TestCompareColumns(t *testing.T) {
+	d := New()
+	int4, int8 := &model.Domain{Type: model.Int4}, &model.Domain{Type: model.Int8}
+	dec2 := &model.Domain{Type: model.Dec, Length: 18, Decimals: 2}
+	dec3 := &model.Domain{Type: model.Dec, Length: 18, Decimals: 3}
+	boolean := &model.Domain{Type: model.Bool}
+	for _, tc := range []struct {
+		da, dB *model.Domain
+		a, b   string
+	}{
+		{int4, int8, `"A"`, `"B"`},
+		{dec2, dec2, `"A"`, `"B"`},
+		{&model.Domain{Type: model.Dec, Length: 10}, int8, `"A"`, `"B"`},
+		{int4, dec2, `("A" * 100)`, `"B"`},
+		{dec3, dec2, `"A"`, `("B" * 10)`},
+		{boolean, boolean, `"A"`, `"B"`},
+	} {
+		a, b := d.CompareColumns(`"A"`, tc.da, `"B"`, tc.dB)
+		if a != tc.a || b != tc.b {
+			t.Errorf("%s vs %s: %s, %s; want %s, %s", tc.da.Type, tc.dB.Type, a, b, tc.a, tc.b)
+		}
+	}
+}
+
+// TestCompareColumnsByValue checks that rescaled comparisons hold by value,
+// also when the multiplication overflows int64 and SQLite turns it into
+// REAL.
+func TestCompareColumnsByValue(t *testing.T) {
+	d := New()
+	db, err := d.Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE t (a INTEGER, b INTEGER) STRICT`); err != nil {
+		t.Fatal(err)
+	}
+	int8 := &model.Domain{Type: model.Int8}
+	dec3 := &model.Domain{Type: model.Dec, Length: 18, Decimals: 3}
+	a, b := d.CompareColumns("a", int8, "b", dec3)
+	for _, tc := range []struct {
+		a, b int64
+		want string
+	}{
+		{9223372036854775807, 999999999999999999, ">"},
+		{-9223372036854775807, 1, "<"},
+		{-9223372036854775807, -999999999999999999, "<"},
+		{2, 2000, "="},
+		{4999, 4999, ">"},
+	} {
+		if _, err := db.Exec(`DELETE FROM t`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO t VALUES (?, ?)`, tc.a, tc.b); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for _, op := range []string{"<", "=", ">"} {
+			var n int
+			if err := db.QueryRow(`SELECT count(*) FROM t WHERE ` + a + ` ` + op + ` ` + b).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n == 1 {
+				got += op
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%d vs %d/1000: %q, want %q", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
 // TestOpen checks that every connection enforces foreign keys, also when
 // the path carries parameters of its own.
 func TestOpen(t *testing.T) {
