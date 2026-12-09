@@ -203,6 +203,10 @@ func TestStructureTable(t *testing.T) {
 		{name: "map get of a missing key", members: fn("", "BOOL", "var m: map of STRING to INT4 = [\"a\": 1]\nreturn m.GET(\"b\") is null"), want: "true"},
 		{name: "map index of a missing key", members: fn("", "INT4", "var m: map of STRING to INT4 = [\"a\": 1]\nreturn m[\"b\"]"), raise: "/RT/KEY_ERROR", text: "no key b"},
 		{name: "insert at the end", members: fn("", "array of INT4", "var a = [1, 2]\na.INSERT(3, 3)\na.INSERT(1, 0)\nreturn a"), want: "[0,1,2,3]"},
+		{name: "insert at position 0", members: fn("", "array of INT4", "var a = [1, 2]\na.INSERT(0, 3)\nreturn a"), raise: "/RT/INDEX_ERROR"},
+		{name: "join", members: fn("", "array of STRING", `return [["a", "b"].JOIN(","), ["x"].JOIN(",")]`), want: `["a,b","x"]`},
+		{name: "map keys", members: fn("", "array of STRING", "var m: map of STRING to INT4 = [\"a\": 1, \"b\": 2]\nreturn m.KEYS()"), want: `["a","b"]`},
+		{name: "map values", members: fn("", "array of INT4", "var m: map of STRING to INT4 = [\"a\": 1, \"b\": 2]\nreturn m.VALUES()"), want: "[1,2]"},
 		{name: "insert past the end", members: fn("", "array of INT4", "var a = [1, 2]\na.INSERT(4, 3)\nreturn a"), raise: "/RT/INDEX_ERROR"},
 		{name: "remove the last", members: fn("", "array of INT4", "var a = [1, 2]\na.REMOVE(2)\nreturn a"), want: "[1]"},
 		{name: "remove outside", members: fn("", "array of INT4", "var a = [1, 2]\na.REMOVE(0)\nreturn a"), raise: "/RT/INDEX_ERROR"},
@@ -260,6 +264,11 @@ func TestStringTable(t *testing.T) {
 		{name: "split by the empty string", members: fn("s: STRING", "array of STRING", `return s.SPLIT("")`), args: []string{`"abc"`}, raise: "/RT/VALUE_ERROR"},
 		{name: "replace the empty string", members: fn("s: STRING", "STRING", `return s.REPLACE("", "x")`), args: []string{`"abc"`}, raise: "/RT/VALUE_ERROR"},
 		{name: "replace all", members: fn("s: STRING", "STRING", `return s.REPLACE("a", "")`), args: []string{`"banana"`}, want: `"bnn"`},
+		{name: "split with a trailing separator", members: fn("s: STRING", "array of STRING", `return s.SPLIT(",")`), args: []string{`"a,b,"`}, want: `["a","b",""]`},
+		{name: "replace by the empty string", members: fn("s: STRING", "STRING", `return s.REPLACE("XX", "")`), args: []string{`"aXXb"`}, want: `"ab"`},
+		{name: "replace without a match", members: fn("s: STRING", "STRING", `return s.REPLACE("x", "yy")`), args: []string{`"abc"`}, want: `"abc"`},
+		{name: "replace by a longer text", members: fn("s: STRING", "STRING", `return s.REPLACE("-", "--")`), args: []string{`"a-b-"`}, want: `"a--b--"`},
+		{name: "upper and lower change the length", members: fn("s: STRING, t: STRING", "array of STRING", "return [s.UPPER(), t.LOWER()]"), args: []string{`"ɐ"`, `"Ⱥ"`}, want: `["Ɐ","ⱥ"]`},
 		{name: "upper and lower", members: fn("s: STRING", "array of STRING", "return [s.UPPER(), s.LOWER()]"), args: []string{`"Straße"`}, want: `["STRAßE","straße"]`},
 		{name: "trim", members: fn("s: STRING", "array of STRING", `return [s.TRIM(), "".TRIM()]`), args: []string{`"  a b \t"`}, want: `["a b",""]`},
 		{name: "join with null text", members: fn("s: STRING?", "STRING", `return "[{s default ""}]"`), args: []string{"null"}, want: `"[]"`},
@@ -340,6 +349,87 @@ func callWith(t testing.TB, image *vm.Image, opts vm.Options, class, method stri
 	}
 	out, err := m.CallJSON(context.Background(), class, method, raw)
 	return string(out), err
+}
+
+// TestLimitsBuiltins checks that built-in methods that build strings or
+// arrays count against the memory and collection length limits. The JOIN
+// case would build a result of about 100 MB; the limit ends it before
+// anything is allocated.
+func TestLimitsBuiltins(t *testing.T) {
+	image := program(t, map[string]string{"src/C.class": `public class /TRV/C
+public static method JOIN_EMPTY(n: INT8, sep: STRING) returns INT8
+  var a: array of STRING = []
+  for i from 1 to n
+    a.APPEND("")
+  end
+  return a.JOIN(sep).LENGTH()
+end
+public static method SPLIT(s: STRING, sep: STRING) returns INT8
+  return s.SPLIT(sep).LENGTH()
+end
+public static method REPLACE(s: STRING, old: STRING, repl: STRING) returns INT8
+  return s.REPLACE(old, repl).LENGTH()
+end
+public static method UPPER(s: STRING) returns INT8
+  return s.UPPER().LENGTH()
+end
+public static method LOWER(s: STRING) returns INT8
+  return s.LOWER().LENGTH()
+end
+public static method INSERT_N(n: INT8) returns INT8
+  var a: array of INT8 = []
+  for i from 1 to n
+    a.INSERT(1, i)
+  end
+  return a.LENGTH()
+end
+end
+`})
+	q := func(s string) string { return `"` + s + `"` }
+	as := strings.Repeat("a", 10240)
+	for _, c := range []struct {
+		name, method, limit string
+		opts                vm.Options
+		args                []string
+	}{
+		{"join length", "JOIN_EMPTY", "collection length", vm.Options{MaxCollectionLength: 1_000_000}, []string{"100000", q(strings.Repeat("x", 1000))}},
+		{"join memory", "JOIN_EMPTY", "memory", vm.Options{MaxMemory: 1 << 20}, []string{"2000", q(strings.Repeat("x", 1024))}},
+		{"split memory", "SPLIT", "memory", vm.Options{MaxMemory: 64 << 10}, []string{q(as), q("a")}},
+		{"split length", "SPLIT", "collection length", vm.Options{MaxCollectionLength: 100}, []string{q(strings.Repeat(",", 100)), q(",")}},
+		{"replace memory", "REPLACE", "memory", vm.Options{MaxMemory: 1 << 20}, []string{q(as), q("a"), q(strings.Repeat("b", 128))}},
+		{"replace length", "REPLACE", "collection length", vm.Options{MaxCollectionLength: 100_000}, []string{q(as), q("a"), q(strings.Repeat("b", 128))}},
+		{"upper length", "UPPER", "collection length", vm.Options{MaxCollectionLength: 100}, []string{q(strings.Repeat("ɐ", 40))}},
+		{"lower length", "LOWER", "collection length", vm.Options{MaxCollectionLength: 100}, []string{q(strings.Repeat("Ⱥ", 40))}},
+		{"upper memory", "UPPER", "memory", vm.Options{MaxMemory: 64 << 10}, []string{q(strings.Repeat("a", 100000))}},
+		{"insert length", "INSERT_N", "collection length", vm.Options{MaxCollectionLength: 100}, []string{"101"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := callWith(t, image, c.opts, "/TRV/C", c.method, c.args...)
+			var le *vm.LimitError
+			if !errors.As(err, &le) || le.Limit != c.limit {
+				t.Fatalf("got %s, %v, want the limit %s", out, err, c.limit)
+			}
+		})
+	}
+	// Below the limits the same methods work.
+	for _, c := range []struct {
+		method string
+		opts   vm.Options
+		args   []string
+		want   string
+	}{
+		{"JOIN_EMPTY", vm.Options{MaxCollectionLength: 1_000_000}, []string{"1000", q(strings.Repeat("x", 1000))}, "999000"},
+		{"SPLIT", vm.Options{MaxCollectionLength: 101}, []string{q(strings.Repeat(",", 100)), q(",")}, "101"},
+		{"UPPER", vm.Options{MaxCollectionLength: 120}, []string{q(strings.Repeat("ɐ", 40))}, "40"},
+		{"INSERT_N", vm.Options{MaxCollectionLength: 100}, []string{"100"}, "100"},
+	} {
+		t.Run("within "+c.method, func(t *testing.T) {
+			out, err := callWith(t, image, c.opts, "/TRV/C", c.method, c.args...)
+			if err != nil || out != c.want {
+				t.Fatalf("got %s, %v, want %s", out, err, c.want)
+			}
+		})
+	}
 }
 
 // TestLimitsSkipFinally checks that a limit ends the execution: no catch

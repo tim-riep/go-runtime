@@ -1130,7 +1130,32 @@ func (m *Machine) decErr(err error) *thrown {
 // recovery in exec and at the guarded entry points.
 func (m *Machine) checkLength(n int) *thrown {
 	if n > m.opts.MaxCollectionLength {
-		panic(&LimitError{Limit: "collection length", Msg: fmt.Sprintf("a string or collection exceeds %d elements", m.opts.MaxCollectionLength)})
+		m.lengthExceeded()
 	}
 	return nil
+}
+
+// lengthExceeded raises the collection length limit.
+func (m *Machine) lengthExceeded() {
+	panic(&LimitError{Limit: "collection length", Msg: fmt.Sprintf("a string or collection exceeds %d elements", m.opts.MaxCollectionLength)})
+}
+
+// addLen returns a+b for lengths with 0 <= a <= MaxCollectionLength and
+// b >= 0. It raises the collection length limit like checkLength when the
+// sum exceeds the limit; it cannot overflow.
+func (m *Machine) addLen(a, b int) int {
+	if b > m.opts.MaxCollectionLength-a {
+		m.lengthExceeded()
+	}
+	return a + b
+}
+
+// mulLen returns n*k for lengths n, k >= 0. It raises the collection
+// length limit like checkLength when the product exceeds the limit; it
+// cannot overflow.
+func (m *Machine) mulLen(n, k int) int {
+	if k > 0 && n > m.opts.MaxCollectionLength/k {
+		m.lengthExceeded()
+	}
+	return n * k
 }

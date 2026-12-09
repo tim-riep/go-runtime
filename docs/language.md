@@ -1592,6 +1592,9 @@ Objects and structs are laid out by the compiler: one bit per `BOOL`, two per op
 references in their own slots. Every execution has limits for the number of instructions
 (default 10 million), nested calls (256), allocated memory (256 MiB), the length of
 collections and strings (10 million) and can be canceled.
+Built-in methods that build strings or arrays, such as `JOIN`, `SPLIT`, `REPLACE`, `UPPER`,
+`LOWER`, `INSERT`, `KEYS` and `VALUES`, count against the memory and length limits like `+`
+and `APPEND` do.
 
 Installing a package compiles it; its sources and the compiled code are stored in the
 database, and the kernel compiles packages again when something they use changes.

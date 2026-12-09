@@ -180,6 +180,9 @@ func (m *Machine) builtin(p *Program, id, recvT, resT int, vals []Value) (Value,
 		if i < 1 || i > int64(a.Len())+1 {
 			return Value{}, m.fail("/RT/INDEX_ERROR", "position %d is outside of 1 to %d", i, a.Len()+1), nil
 		}
+		if a.Len() >= m.opts.MaxCollectionLength {
+			return Value{}, m.checkLength(a.Len() + 1), nil
+		}
 		vs := m.elems(a)
 		vs = append(vs[:i-1], append([]Value{args[1]}, vs[i-1:]...)...)
 		na := m.fromElems(a, a.Elem, vs)
@@ -308,11 +311,25 @@ func (m *Machine) builtin(p *Program, id, recvT, resT int, vals []Value) (Value,
 		return Value{R: m.fromElems(a, a.Elem, out)}, nil, nil
 	case types.ArrJoin:
 		a := recv.array()
+		sep := args[0].str()
+		// The length of the result is checked and accounted before the
+		// join, so that a huge result is never allocated.
 		parts := make([]string, a.Len())
+		total := 0
 		for i := range parts {
 			parts[i] = a.Get(i).str()
+			total = m.addLen(total, len(parts[i]))
 		}
-		return Str(strings.Join(parts, args[0].str())), nil, nil
+		if len(parts) > 1 {
+			total = m.addLen(total, m.mulLen(len(parts)-1, len(sep)))
+		}
+		if t := m.checkLength(total); t != nil {
+			return Value{}, t, nil
+		}
+		if len(parts) > 1 {
+			m.alloc(int64(total))
+		}
+		return Str(strings.Join(parts, sep)), nil, nil
 	case types.ArrLookup:
 		a := recv.array()
 		if t := m.reindex(a); t != nil {
@@ -364,6 +381,7 @@ func (m *Machine) builtin(p *Program, id, recvT, resT int, vals []Value) (Value,
 		if b == types.MapValues {
 			src, elem = mp.Vals, mp.Elem
 		}
+		m.alloc(int64(32 * len(src)))
 		out := m.newArrayOf(mp.P, elem)
 		for _, v := range src {
 			out.grow()
@@ -377,10 +395,18 @@ func (m *Machine) builtin(p *Program, id, recvT, resT int, vals []Value) (Value,
 
 	case types.StrLength:
 		return Int(int64(utf8.RuneCountInString(recv.str()))), nil, nil
-	case types.StrUpper:
-		return Str(strings.ToUpper(recv.str())), nil, nil
-	case types.StrLower:
-		return Str(strings.ToLower(recv.str())), nil, nil
+	case types.StrUpper, types.StrLower:
+		var out string
+		if b == types.StrUpper {
+			out = strings.ToUpper(recv.str())
+		} else {
+			out = strings.ToLower(recv.str())
+		}
+		if t := m.checkLength(len(out)); t != nil {
+			return Value{}, t, nil
+		}
+		m.alloc(int64(len(out)))
+		return Str(out), nil, nil
 	case types.StrTrim:
 		return Str(strings.TrimSpace(recv.str())), nil, nil
 	case types.StrContains:
@@ -409,17 +435,39 @@ func (m *Machine) builtin(p *Program, id, recvT, resT int, vals []Value) (Value,
 		if args[0].str() == "" {
 			return Value{}, m.fail("/RT/VALUE_ERROR", "REPLACE needs a text to search for"), nil
 		}
-		out := strings.ReplaceAll(recv.str(), args[0].str(), args[1].str())
-		if t := m.checkLength(len(out)); t != nil {
+		s, old, repl := recv.str(), args[0].str(), args[1].str()
+		// The length of the result is checked and accounted before it is
+		// built.
+		count := strings.Count(s, old)
+		delta := len(repl) - len(old)
+		var n int
+		if delta > 0 {
+			if t := m.checkLength(len(s)); t != nil {
+				return Value{}, t, nil
+			}
+			n = m.addLen(len(s), m.mulLen(count, delta))
+		} else {
+			n = len(s) - count*(len(old)-len(repl))
+		}
+		if t := m.checkLength(n); t != nil {
 			return Value{}, t, nil
 		}
-		return Str(out), nil, nil
+		if count > 0 {
+			m.alloc(int64(n))
+		}
+		return Str(strings.ReplaceAll(s, old, repl)), nil, nil
 	case types.StrSplit:
 		if args[0].str() == "" {
 			return Value{}, m.fail("/RT/VALUE_ERROR", "SPLIT needs a separator"), nil
 		}
+		s, sep := recv.str(), args[0].str()
+		n := strings.Count(s, sep) + 1
+		if t := m.checkLength(n); t != nil {
+			return Value{}, t, nil
+		}
+		m.alloc(int64(32 * n))
 		out := m.newArrayOf(p, p.Types[resT].Elem)
-		for _, part := range strings.Split(recv.str(), args[0].str()) {
+		for _, part := range strings.Split(s, sep) {
 			out.grow()
 			out.set(out.Len()-1, Str(part))
 		}
