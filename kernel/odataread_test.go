@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -114,6 +115,57 @@ func get(t *testing.T, c client, user func(*http.Request), path string) (collect
 		}
 	}
 	return col, ids
+}
+
+// checkPagingOverflow reads an entity set whose rows in default order are
+// all with $skip, $top and $skiptoken whose sums overflow int64 and checks
+// that they behave as their mathematical meaning.
+func checkPagingOverflow(t *testing.T, c client, user func(*http.Request), set string, all []string) {
+	t.Helper()
+	for _, tc := range []struct{ query, want string }{
+		{"$skip=9223372036854775807&$skiptoken=1", ""},
+		{"$skip=4611686018427387904&$skiptoken=4611686018427387904", ""},
+		{"$skip=1&$top=9223372036854775807", strings.Join(all[1:], ",")},
+		{"$skiptoken=9223372036854775807&$top=9223372036854775807", ""},
+		{"$skip=9223372036854775807&$top=1&$skiptoken=9223372036854775807", ""},
+	} {
+		if col, ids := get(t, c, user, set+"?"+tc.query); strings.Join(ids, ",") != tc.want || col.NextLink != "" {
+			t.Errorf("%s: %v %q", tc.query, ids, col.NextLink)
+		}
+	}
+	if col, ids := get(t, c, user, set+"?$skip=9223372036854775807&$count=true"); len(ids) != 0 || col.Count == nil || *col.Count != int64(len(all)) {
+		t.Errorf("$skip beyond the end with $count: %v %+v", ids, col)
+	}
+	page := func(r *http.Request) { user(r); r.Header.Set("Prefer", "odata.maxpagesize=1") }
+	col, ids := get(t, c, page, set+"?$skiptoken=9223372036854775806")
+	if len(ids) != 0 {
+		t.Errorf("$skiptoken near the maximum: %v", ids)
+	}
+	if col.NextLink != "" {
+		next, err := url.Parse(col.NextLink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := strconv.ParseInt(next.Query().Get("$skiptoken"), 10, 64); err != nil || n < 0 {
+			t.Errorf("nextLink near the maximum: %s", col.NextLink)
+		}
+	}
+	// Pages that do not overflow are unchanged.
+	n := len(all)
+	col, ids = get(t, c, page, set+"?$skip="+strconv.Itoa(n-2))
+	if strings.Join(ids, ",") != all[n-2] || col.NextLink == "" {
+		t.Fatalf("first page of one: %v %+v", ids, col)
+	}
+	next, err := url.Parse(col.NextLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token := next.Query().Get("$skiptoken"); token != "1" {
+		t.Errorf("$skiptoken of the first page of one: %q", token)
+	}
+	if col, ids := get(t, c, page, next.RequestURI()); strings.Join(ids, ",") != all[n-1] || col.NextLink != "" {
+		t.Errorf("second page of one: %v %+v", ids, col)
+	}
 }
 
 func filtered(filter string) string { return itemsRoot + "Items?$filter=" + url.QueryEscape(filter) }
@@ -217,6 +269,7 @@ func TestODataRead(t *testing.T) {
 		if _, ids := get(t, c, eva, itemsRoot+"Items?$skip=1&$top=1"); strings.Join(ids, ",") != "I2" {
 			t.Errorf("$skip: %v", ids)
 		}
+		checkPagingOverflow(t, c, eva, itemsRoot+"Items", []string{"I1", "I2", "I3"})
 
 		// The authorization filters rows in SQL, so counts and pages match.
 		col, ids := get(t, c, nina, itemsRoot+"Items?$count=true")

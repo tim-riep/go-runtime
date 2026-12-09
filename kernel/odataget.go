@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -311,6 +312,15 @@ func (sr *serviceRequest) pageSize(r *http.Request, w http.ResponseWriter) int64
 	return size
 }
 
+// addPaging adds two paging values a, b >= 0 and saturates at
+// math.MaxInt64 instead of overflowing.
+func addPaging(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
 // readCollection answers with a page of entities, the count if asked for
 // and the link to the next page.
 func (k *Kernel) readCollection(w http.ResponseWriter, r *http.Request, sr *serviceRequest, path *odata.Path, q *odataQuery, query *odata.Query, f odata.Format) {
@@ -329,12 +339,12 @@ func (k *Kernel) readCollection(w http.ResponseWriter, r *http.Request, sr *serv
 	if query.Top >= 0 {
 		limit = min(limit, max(query.Top-query.SkipToken, 0))
 	}
-	rows, err := sr.rows(ctx, q, q.selectText(query.OrderBy, limit+1, query.Skip+query.SkipToken))
+	rows, err := sr.rows(ctx, q, q.selectText(query.OrderBy, limit+1, addPaging(query.Skip, query.SkipToken)))
 	if err != nil {
 		sr.internal(w, "reading entities", err)
 		return
 	}
-	more := int64(len(rows)) > limit && (query.Top < 0 || query.SkipToken+limit < query.Top)
+	more := int64(len(rows)) > limit && (query.Top < 0 || addPaging(query.SkipToken, limit) < query.Top)
 	if int64(len(rows)) > limit {
 		rows = rows[:limit]
 	}
@@ -359,7 +369,7 @@ func (k *Kernel) readCollection(w http.ResponseWriter, r *http.Request, sr *serv
 	o.Set("value", value)
 	if more {
 		next := r.URL.Query()
-		next.Set("$skiptoken", strconv.FormatInt(query.SkipToken+limit, 10))
+		next.Set("$skiptoken", strconv.FormatInt(addPaging(query.SkipToken, limit), 10))
 		o.Set("@odata.nextLink", baseURL(r)+r.URL.EscapedPath()+"?"+next.Encode())
 	}
 	sr.writeOData(w, r, http.StatusOK, f, o)

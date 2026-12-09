@@ -640,6 +640,7 @@ func TestObjectEntitySet(t *testing.T) {
 		if a := c.do("GET", root+"Views?$filter="+url.QueryEscape("TEXTS eq 'x'"), vera, ""); a.status != 400 {
 			t.Errorf("filter on a collection: %d %s", a.status, a.body)
 		}
+		checkPagingOverflow(t, c, vera, root+"Views", []string{"/TRUSE/COMPANIES", "/TRUSE/NOTES"})
 		if a := c.do("DELETE", root+"Views('"+url.PathEscape("/TRUSE/NOTES")+"')", vera, ""); a.status < 400 {
 			t.Errorf("delete: %d", a.status)
 		}

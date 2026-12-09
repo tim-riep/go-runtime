@@ -85,11 +85,12 @@ func (k *Kernel) readObjects(w http.ResponseWriter, r *http.Request, sr *service
 	}
 	odata.SortRows(rows, query.OrderBy, t.Key)
 	total := int64(len(rows))
-	start := min(query.Skip+query.SkipToken, total)
+	start := min(addPaging(query.Skip, query.SkipToken), total)
 	end := total
 	if query.Top >= 0 {
-		end = min(end, query.Skip+query.Top)
+		end = min(end, addPaging(query.Skip, query.Top))
 	}
+	end = max(end, start)
 	size := sr.pageSize(r, w)
 	more := false
 	if end-start > size {
@@ -111,7 +112,7 @@ func (k *Kernel) readObjects(w http.ResponseWriter, r *http.Request, sr *service
 	o.Set("value", value)
 	if more {
 		next := r.URL.Query()
-		next.Set("$skiptoken", strconv.FormatInt(query.SkipToken+size, 10))
+		next.Set("$skiptoken", strconv.FormatInt(addPaging(query.SkipToken, size), 10))
 		o.Set("@odata.nextLink", baseURL(r)+r.URL.EscapedPath()+"?"+next.Encode())
 	}
 	sr.writeOData(w, r, http.StatusOK, f, o)
