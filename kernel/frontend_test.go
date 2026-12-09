@@ -599,6 +599,91 @@ func TestFrontendRolesAPI(t *testing.T) {
 		if a := c.do("POST", "/trfrontend/api/role", bob, role); a.status != 403 {
 			t.Errorf("create by bob: %d %s", a.status, a.body)
 		}
+		// The administration is checked before the values of the role.
+		if a := c.do("POST", "/trfrontend/api/role", bob, roleBody("/LOCAL/BOBS", `{"KIND":"RANGE","LOW":"","HIGH":null}`)); a.status != 403 {
+			t.Errorf("create with a range without HIGH by bob: %d %s", a.status, a.body)
+		}
+	})
+}
+
+// roleBody returns a role definition in JSON that grants the HTTP services
+// of TRFRONTEND with the given values of PACKAGE_ID.
+func roleBody(name, packageValues string) string {
+	return `{"NAME":"` + name + `","COMPOSITE":false,"TEXTS":[{"LANGUAGE":"en","LABEL":"Ranges","DESCRIPTION":null}],"ROLES":[],"AUTHORIZATIONS":[` +
+		`{"OBJECT":"/TRBASE/HTTP_SERVICE","FIELDS":[{"FIELD":"PACKAGE_ID","VALUES":[` + packageValues + `]},` +
+		`{"FIELD":"SERVICE_PATH","VALUES":[{"KIND":"PATTERN","LOW":"/trfrontend*","HIGH":null}]},` +
+		`{"FIELD":"ACTIVITY","VALUES":[{"KIND":"VALUE","LOW":"EXECUTE","HIGH":null}]}],"ROLE_NAME":null,"COMPOSITE":null}]}`
+}
+
+// TestFrontendRoleRanges checks that the role administration keeps a
+// missing HIGH apart from HIGH "": a range needs HIGH, values and patterns
+// take none.
+func TestFrontendRoleRanges(t *testing.T) {
+	t.Parallel()
+	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {
+		c := frontendServer(t, k)
+		if err := k.ActivateHTTPService(context.Background(), "/trfrontend"); err != nil {
+			t.Fatal(err)
+		}
+		adam := func(r *http.Request) {
+			basicAuth("adam", "secret")(r)
+			r.Header.Set("Content-Type", "application/json")
+		}
+		get := func(name string) answer {
+			return c.do("GET", "/trfrontend/api/role?name="+url.QueryEscape(name), adam, "")
+		}
+		bad := []struct{ values, want, not string }{
+			{`{"KIND":"RANGE","LOW":"","HIGH":null}`, "needs HIGH", ""},
+			{`{"KIND":"RANGE","LOW":"A","HIGH":null}`, `the range from \"A\" needs HIGH`, "is empty"},
+			{`{"KIND":"VALUE","LOW":"X","HIGH":"Z"}`, "HIGH is only for ranges", ""},
+			{`{"KIND":"PATTERN","LOW":"*","HIGH":""}`, "HIGH is only for ranges", ""},
+		}
+		for i, b := range bad {
+			name := fmt.Sprintf("/LOCAL/BAD%d", i)
+			a := c.do("POST", "/trfrontend/api/role", adam, roleBody(name, b.values))
+			if a.status != 400 || !strings.Contains(a.body, "role-error") || !strings.Contains(a.body, b.want) || (b.not != "" && strings.Contains(a.body, b.not)) {
+				t.Errorf("create with %s: %d %s", b.values, a.status, a.body)
+			}
+			if a := get(name); a.status != 400 || !strings.Contains(a.body, "role-error") {
+				t.Errorf("role created with %s: %d %s", b.values, a.status, a.body)
+			}
+		}
+		// The problems of all values are reported together.
+		a := c.do("POST", "/trfrontend/api/role", adam, roleBody("/LOCAL/BAD", `{"KIND":"RANGE","LOW":"A","HIGH":null},{"KIND":"VALUE","LOW":"X","HIGH":"Z"}`))
+		if a.status != 400 || !strings.Contains(a.body, "needs HIGH") || !strings.Contains(a.body, "HIGH is only for ranges") {
+			t.Errorf("create with two bad values: %d %s", a.status, a.body)
+		}
+
+		// PACKAGE_ID is CHAR(16) without allowEmpty, so it takes ranges and "".
+		good := roleBody("/LOCAL/RANGES", `{"KIND":"RANGE","LOW":"","HIGH":""},{"KIND":"VALUE","LOW":"TRFRONTEND","HIGH":null}`)
+		if a := c.do("POST", "/trfrontend/api/role", adam, good); a.status != 201 {
+			t.Fatalf("create with the range \"\" to \"\": %d %s", a.status, a.body)
+		}
+		original := []string{`{"KIND":"RANGE","LOW":"","HIGH":""}`, `{"KIND":"VALUE","LOW":"TRFRONTEND","HIGH":null}`}
+		check := func(what string, want []string) {
+			t.Helper()
+			a := get("/LOCAL/RANGES")
+			if a.status != 200 {
+				t.Errorf("%s: %d %s", what, a.status, a.body)
+				return
+			}
+			for _, w := range want {
+				if !strings.Contains(a.body, w) {
+					t.Errorf("%s: %s missing in %s", what, w, a.body)
+				}
+			}
+		}
+		check("role with ranges", original)
+		for _, b := range bad {
+			if a := c.do("PUT", "/trfrontend/api/role", adam, roleBody("/LOCAL/RANGES", b.values)); a.status != 400 || !strings.Contains(a.body, "role-error") || !strings.Contains(a.body, b.want) {
+				t.Errorf("update with %s: %d %s", b.values, a.status, a.body)
+			}
+		}
+		check("role after rejected updates", original)
+		if a := c.do("PUT", "/trfrontend/api/role", adam, roleBody("/LOCAL/RANGES", `{"KIND":"RANGE","LOW":"","HIGH":"TR"}`)); a.status != 200 {
+			t.Fatalf("update with a range: %d %s", a.status, a.body)
+		}
+		check("role after the update", []string{`{"KIND":"RANGE","LOW":"","HIGH":"TR"}`})
 	})
 }
 

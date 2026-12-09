@@ -205,22 +205,40 @@ func roleTexts(r *model.Role) []natives.RoleText {
 }
 
 // roleOf builds a local role from its definition. Values are given in
-// their canonical text form.
-func roleOf(d natives.RoleDefinition) *model.Role {
+// their canonical text form. It rejects a range without HIGH and HIGH on
+// values and patterns before any other check, since null is never granted
+// and HIGH belongs to ranges only; all such problems are reported together.
+func roleOf(d natives.RoleDefinition) (*model.Role, error) {
 	r := &model.Role{Name: d.Name, Owner: model.Local, Composite: d.Composite, Texts: map[string]model.Label{}, Roles: d.Roles.Or(nil)}
 	for _, t := range d.Texts {
 		r.Texts[t.Language] = model.Label{Label: t.Label, Description: t.Description}
 	}
+	var errs rterr.List
 	for _, a := range d.Authorizations.Or(nil) {
 		ma := model.Authorization{Object: a.Object, Fields: map[string][]model.ValueEntry{}}
 		for _, f := range a.Fields {
 			for _, v := range f.Values {
-				ma.Fields[f.Field] = append(ma.Fields[f.Field], model.ValueEntry{Kind: model.ValueKind(v.Kind), Low: v.Low, High: v.High.Or("")})
+				e := model.ValueEntry{Kind: model.ValueKind(v.Kind), Low: v.Low}
+				high, ok := v.High.Get()
+				var msg string
+				switch {
+				case e.Kind == model.ValueRange && ok:
+					e.High = high
+				case e.Kind == model.ValueRange:
+					msg = fmt.Sprintf("the range from %q needs HIGH; null is never granted", v.Low)
+				case (e.Kind == model.ValueSingle || e.Kind == model.ValuePattern) && ok:
+					msg = fmt.Sprintf("%s %q has HIGH %q; HIGH is only for ranges", e.Kind, v.Low, high)
+				}
+				if msg != "" {
+					errs = append(errs, &rterr.ValidationError{Code: rterr.CodeRole, Object: "role " + d.Name + ", authorization on " + a.Object,
+						Message: "field " + f.Field + ": " + msg})
+				}
+				ma.Fields[f.Field] = append(ma.Fields[f.Field], e)
 			}
 		}
 		r.Authorizations = append(r.Authorizations, ma)
 	}
-	return r
+	return r, errs.Err()
 }
 
 func assignmentInfo(a RoleAssignment) natives.RoleAssignmentInfo {
@@ -319,10 +337,28 @@ func init() {
 		return out, err
 	})
 	static(admin, "CREATE", "(role: /TRBASE/ROLE_DEFINITION)"+raises, func(c *native.Context, d natives.RoleDefinition) error {
-		return call(c, true, func(r *Roles, _ *Users) error { return r.Create(c, roleOf(d), RoleOptions{}) })
+		return call(c, true, func(r *Roles, _ *Users) error {
+			role, err := roleOf(d)
+			if err != nil {
+				if aerr := r.authorize(c, "CREATE", d.Name, "Roles.Create"); aerr != nil {
+					return aerr
+				}
+				return err
+			}
+			return r.Create(c, role, RoleOptions{})
+		})
 	})
 	static(admin, "UPDATE", "(role: /TRBASE/ROLE_DEFINITION)"+raises, func(c *native.Context, d natives.RoleDefinition) error {
-		return call(c, true, func(r *Roles, _ *Users) error { return r.Update(c, roleOf(d), RoleOptions{}) })
+		return call(c, true, func(r *Roles, _ *Users) error {
+			role, err := roleOf(d)
+			if err != nil {
+				if aerr := r.authorize(c, "UPDATE", d.Name, "Roles.Update"); aerr != nil {
+					return aerr
+				}
+				return err
+			}
+			return r.Update(c, role, RoleOptions{})
+		})
 	})
 	static(admin, "DELETE", "(name: STRING, confirm: BOOL)"+raises, func(c *native.Context, name string, confirm bool) error {
 		return call(c, true, func(r *Roles, _ *Users) error { return r.Delete(c, name, RoleOptions{Confirm: confirm}) })
