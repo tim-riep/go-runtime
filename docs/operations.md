@@ -106,13 +106,11 @@ rt outdated
   tables of existing databases once; the plan and the dry run do not list these rebuilds.
 - PostgreSQL: DDL is transactional, operations are serialized with an advisory lock, foreign
   keys are `DEFERRABLE INITIALLY IMMEDIATE`. The kernel uses the first schema of the
-  `search_path`. pgx caches prepared statements on each connection; after a schema
-  transaction the kernel's connections drop them before their next use, since they describe
-  the old column types. A server whose database is changed by another process (for example
-  the CLI) can see each cached statement that uses a changed column fail once per
-  connection; pgx then prepares that statement again.
-  `default_query_exec_mode=describe_exec` in the connection string avoids that, at the cost
-  of a second round trip per statement.
+  `search_path`. The kernel runs every statement in pgx's `describe_exec` mode: it is
+  described against the current tables each time instead of being cached per connection, so
+  a running server keeps working after another process (for example the CLI) changed the
+  type of a column. This costs a second round trip per statement. `default_query_exec_mode`
+  in the connection string may only be `describe_exec`; other values are rejected.
 - Sessions of code: on PostgreSQL every session has its own connection with a lock timeout
   (default 2 seconds), every statement runs in a savepoint and cursors are fetched in
   portions. On SQLite sessions begin their transactions deferred and read in parallel,

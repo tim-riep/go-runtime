@@ -133,8 +133,8 @@ func heldConns(t *testing.T, db *sql.DB, n int, fn func(i int, c *sql.Conn)) {
 
 // TestUpgradeChangesColumnTypeInUse runs the same statements on the pooled
 // connections of a kernel before and after an upgrade changes the types of
-// the columns they use. On PostgreSQL the connections cache prepared
-// statements, which must not survive the change.
+// the columns they use. On PostgreSQL no connection may keep a statement
+// that describes the old types.
 func TestUpgradeChangesColumnTypeInUse(t *testing.T) {
 	t.Parallel()
 	forEachDB(t, func(t *testing.T, k *kernel.Kernel) {

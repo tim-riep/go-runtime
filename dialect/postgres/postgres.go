@@ -18,9 +18,8 @@
 // never qualifies names. All foreign keys are DEFERRABLE INITIALLY
 // IMMEDIATE, so operations such as deleting a tenant can defer them.
 //
-// The connections of a pool from Open drop their cached prepared
-// statements after schema transactions of the same pool; pools must come
-// from Open.
+// Pools must come from Open, which makes pgx describe every statement anew
+// instead of caching prepared statements across schema changes.
 package postgres
 
 import (
@@ -33,7 +32,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/tim-riep/go-runtime/dialect"
 	"github.com/tim-riep/go-runtime/model"
@@ -57,11 +58,59 @@ func (*Dialect) Name() string { return "postgres" }
 
 // Open implements dialect.Dialect. dsn is a pgx connection string.
 //
-// pgx caches prepared statements on each connection. After a schema
-// transaction of the pool (Transact with TxOptions.DDL) the connections drop
-// them before their next use, since they describe the old column types. A
-// pool that does not come from Open does not do that.
-func (*Dialect) Open(dsn string) (*sql.DB, error) { return openDB(dsn) }
+// By default pgx prepares each statement once per connection and caches it
+// by its text, with the parameter and result types of the tables at that
+// time. After a column changed its type, the same text then fails: the
+// arguments are encoded for the old type on the client ("unable to encode
+// ... into binary format for int4"), which pgx never notices as a reason to
+// prepare again, or PostgreSQL rejects the plan (SQLSTATE 0A000, cached plan
+// must not change result type). Schema changes come from the kernel on the
+// same pool and from other processes, such as the CLI upgrading the
+// database of a running server, so no pool can tell when its cache is
+// stale.
+//
+// The pool therefore uses pgx's describe_exec mode: every statement is
+// prepared as the unnamed statement, which describes it against the current
+// tables, and then executed. That costs a second round trip per statement
+// but keeps no state that a schema change can invalidate. The connection
+// string may set default_query_exec_mode only to describe_exec; the modes
+// that cache statements are rejected, and so are exec and simple_protocol,
+// which encode arguments as text without knowing the parameter types and
+// are not tested with the dialect.
+//
+// Statements prepared explicitly with database/sql (DB.Prepare) are still
+// named statements of one connection and must not outlive a schema change;
+// the kernel prepares none.
+func (*Dialect) Open(dsn string) (*sql.DB, error) {
+	cfg, err := execConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	return stdlib.OpenDB(*cfg), nil
+}
+
+// execModeParam is the parameter of a connection string that selects how
+// pgx runs statements.
+const execModeParam = "default_query_exec_mode"
+
+// execConfig parses dsn and makes pgx describe every statement anew.
+func execConfig(dsn string) (*pgx.ConnConfig, error) {
+	// pgx.ParseConfig consumes the parameter, so whether it was given is
+	// read from the connection-level parse.
+	raw, err := pgconn.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if mode, ok := raw.RuntimeParams[execModeParam]; ok && mode != "describe_exec" {
+		return nil, fmt.Errorf("connection string: %s=%s is not supported, only describe_exec: statements must not be cached across schema changes", execModeParam, mode)
+	}
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	cfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+	return cfg, nil
+}
 
 // QuoteIdent implements dialect.Dialect.
 func (*Dialect) QuoteIdent(name string) string { return dialect.QuoteIdent(name) }
@@ -328,34 +377,11 @@ func using(col string, from, to model.BaseType, typ string) string {
 	return col + "::" + typ
 }
 
-// Transact implements dialect.Dialect.
-//
-// A schema transaction (opts.DDL) runs on a connection whose cached
-// statements were dropped, and afterwards the other connections of the pool
-// drop theirs before their next use.
-func (*Dialect) Transact(ctx context.Context, db *sql.DB, opts dialect.TxOptions, fn func(tx *sql.Tx) error) error {
-	if !opts.DDL {
-		return transact(ctx, db.BeginTx, opts, fn)
-	}
-	conn, state, err := schemaConn(ctx, db)
-	// Deferred functions run in reverse order: the transaction ends first
-	// (also while a panic goes on to the caller), then the epoch advances,
-	// then the connection goes back to the pool.
-	if conn != nil {
-		defer conn.Close()
-	}
-	if state != nil {
-		defer state.epoch.Add(1)
-	}
-	if err != nil {
-		return err
-	}
-	return transact(ctx, conn.BeginTx, opts, fn)
-}
-
-// transact runs fn in a transaction that begin starts.
-func transact(ctx context.Context, begin func(context.Context, *sql.TxOptions) (*sql.Tx, error), opts dialect.TxOptions, fn func(tx *sql.Tx) error) (err error) {
-	tx, err := begin(ctx, nil)
+// Transact implements dialect.Dialect. Schema transactions (opts.DDL) need
+// nothing special: DDL is transactional, and pools from Open cache no
+// statements that a schema change could invalidate.
+func (*Dialect) Transact(ctx context.Context, db *sql.DB, opts dialect.TxOptions, fn func(tx *sql.Tx) error) (err error) {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

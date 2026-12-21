@@ -204,7 +204,7 @@ func (k *Kernel) Start(ctx context.Context) error {
 // New creates a kernel on an existing connection pool. For SQLite the pool
 // must come from the dialect's Open so every connection enforces foreign
 // keys. For PostgreSQL the pool must come from the dialect's Open so that
-// schema changes reset the cached statements of its connections.
+// statements are not cached across schema changes.
 func New(db *sql.DB, d dialect.Dialect) *Kernel {
 	k, err := NewConfig(db, d, Config{})
 	if err != nil {

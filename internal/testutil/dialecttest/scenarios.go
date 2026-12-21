@@ -849,8 +849,8 @@ func transactPanic(e *Env) {
 // cachedStatementsAfterDDL runs the same statement texts on several
 // connections of the pool held at the same time, before and after schema
 // changes that change the types of the columns they use, and after a schema
-// change that fails. On PostgreSQL the connections cache prepared
-// statements, which must not outlive the layout they describe.
+// change that fails. On PostgreSQL no connection may keep a statement
+// that outlives the layout it describes.
 func cachedStatementsAfterDDL(e *Env) {
 	const conns = 3
 	e.DB.SetMaxIdleConns(2 * conns)
